@@ -37,3 +37,22 @@
   Electron на dist проверить, что скрипт реально исполняется под `file://` + этим CSP (сборка ≠
   загрузка). Electron до M22.3 транзиентно показывает host-заглушку (задумано роадмапом:
   electron-main.js:69 всё ещё loadFile('src/ui/index.html')).
+- 2026-07-02 (M22.3) Electron репоинтнут на собранный UI: прод — `loadFile(src/ui/dist/index.html)`
+  офлайн с existsSync-гардом (понятная ошибка «соберите ui:build»); dev — `HH_UI_DEV=1` →
+  `loadURL('http://127.0.0.1:5173/')` (Vite dev-server, поднимается отдельно `ui:dev`; при
+  недоступности — понятная подсказка вместо сырого ERR_CONNECTION_REFUSED). `will-navigate`:
+  в проде блокирует всё (byte-эквивалент старого block-all), в dev разрешает только префикс
+  loopback-URL c trailing-slash (userinfo/`5173.evil`-байпасы закрыты). `contextIsolation:true /
+  sandbox:true / nodeIntegration:false` не тронуты. Найдено и закрыто в ходе acceptance: строгий
+  CSP (`default-src 'none'` без connect-src) блокировал HMR-websocket Vite → dev-only inline-плагин
+  `hh-dev-csp-connect` (apply:'serve') добавляет `connect-src ws://127.0.0.1:5173
+  http://127.0.0.1:5173` ТОЛЬКО в dev-выдачу; прод `dist/index.html` byte-идентичен (rebuild+diff).
+  Прогнано: `node --check` оба файла ок; `npm test` 1321/1321; живой CDP-acceptance обоих режимов
+  (Electron + remote-debugging, пассивный attach — Page.reload в момент старта абортирует loadFile,
+  урок): прод — страница file://…/dist/index.html, Preact-`h1` отрендерен (module-script с
+  `crossorigin` исполняется под file:// — форвард-нит M22.2 ЗАКРЫТ), `window.api` мост жив,
+  0 console-ошибок, ресурсы только file://; dev — всё только 127.0.0.1:5173, 0 console-ошибок.
+  code-reviewer (Opus) APPROVE WITH NITS (нит dev-подсказки внесён; «dev-нав шире комментария» —
+  принято без действия), security-reviewer (Opus) PASS — 0 crit/high/med, 2 LOW dev-only
+  accepted-risk (preload-мост на http-loopback в dev; HH_UI_DEV — env-переключатель, fail-closed
+  без dev-server; опция `!app.isPackaged` — на будущее, не требуется).
