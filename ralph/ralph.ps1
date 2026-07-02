@@ -11,15 +11,19 @@
 
 .PARAMETER MaxIterations  Максимум итераций (защита от runaway). По умолчанию 30.
 .PARAMETER Model          Модель оркестратора. По умолчанию claude-opus-4-8 (Opus думает/верифицирует).
+.PARAMETER Branch         Ветка разработки. По умолчанию ralph/auto. Для 🔀 SPLIT-майлстоунов —
+                          своя ветка на майлстоун (см. ralph/BRANCHES.md), напр. ralph/speed-messages.
 .PARAMETER Yolo           Полный автономный режим: --dangerously-skip-permissions. ОПАСНО, см. README.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1
   powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1 -MaxIterations 10 -Yolo
+  powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1 -Branch ralph/speed-messages -MaxIterations 10
 #>
 param(
   [int]$MaxIterations = 30,
   [string]$Model = "claude-opus-4-8",
+  [string]$Branch = "ralph/auto",
   [switch]$Yolo
 )
 
@@ -37,12 +41,13 @@ if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
   throw "CLI 'claude' не найден в PATH. Установи Claude Code и убедись, что 'claude' доступен."
 }
 
-# Работаем в изолированной ветке, не на main.
+# Работаем в изолированной ветке разработки, не на main. Ветка задаётся -Branch
+# (по умолчанию ralph/auto; для 🔀 SPLIT-майлстоунов — своя ветка, см. ralph/BRANCHES.md).
 $branch = (git rev-parse --abbrev-ref HEAD).Trim()
-if ($branch -ne "ralph/auto") {
-  Write-Host "[ralph] Текущая ветка '$branch'. Переключаюсь на 'ralph/auto'." -ForegroundColor Yellow
-  git show-ref --verify --quiet refs/heads/ralph/auto
-  if ($?) { git checkout ralph/auto } else { git checkout -b ralph/auto }
+if ($branch -ne $Branch) {
+  Write-Host "[ralph] Текущая ветка '$branch'. Переключаюсь на '$Branch'." -ForegroundColor Yellow
+  git show-ref --verify --quiet ("refs/heads/" + $Branch)
+  if ($?) { git checkout $Branch } else { git checkout -b $Branch }
 }
 
 # Аргументы прав доступа для headless-режима.
