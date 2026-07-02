@@ -498,3 +498,22 @@ check→spawn в `taskRunner` (taskRunner.js:95–111).
 **Инвариант:** поведение на ВАЛИДНОМ входе не менять — только добавить never-throw для мусора.
 - [ ] (M30.1) `urls.js`: `typeof url !== 'string' → ''`; `new URL()` в try/catch → ''; расширить тест (null/undefined/число/битый URL → ''). — Acceptance: не бросает на любом входе; валидные URL нормализуются как раньше; `npm test` зелёный.
 - [ ] (M30.2) `text.js` `cleanGeneratedAnswer`: не-строка → ''; тест на null/undefined/число. — Acceptance: не бросает; фильтры на валидном тексте не изменены.
+
+## M31 — .claude: конфиг под текущий проект (правила/скиллы/инстинкты) 🔀 SPLIT→ralph/claude-config
+Заказ (2026-07-02): подтянуть `.claude/**` под то, чем проект стал (Electron-панель, Vite/Preact UI,
+worktree/registry-воркфлоу) — сейчас там НЕТ ничего про фронтенд/Electron и про наш же worktree-флоу.
+Файлы `.claude/**` не трогает НИ ОДИН из M20–M30 → НЕЗАВИСИМА, стартует сразу от `ralph/auto`,
+параллельна всему; желательно СЛИТЬ до волны 2 (тогда `frontend.md` направит ревью M24/M25).
+**Ветка:** `ralph/claude-config`. **Владеет:** `.claude/rules/**`, `.claude/skills/**`,
+`.claude/instincts/**`, `.claude/agents/security-reviewer.md`, `.claude/settings.json`,
+`ralph/PROGRESS-M31.md`. **Не трогать:** `src/**`, `package.json`, `CLAUDE.md`/`README.md`
+(консолидация доков координируется с M26.3), `ralph/ralph.ps1`.
+**Инвариант:** только конфиг/доки Claude Code; код и `npm test` не меняются.
+- [ ] (M31.1) `.claude/rules/frontend.md` (новый): Electron (main/preload/IPC, строгий CSP `script-src 'self'`, офлайн `loadFile(dist)`, `contextIsolation/sandbox`, loopback, `ELECTRON_RUN_AS_NODE`-spawn) + рендерер (Vite+Preact+@preact/signals, CSS-токены `var(--)`, без роста рантайм-deps, приватность метрик — только числа/статусы). Источник: план cloud-design + код. — Acceptance: покрыты main/preload/renderer/CSP/deps/privacy.
+- [ ] (M31.2) Расширить `.claude/rules/security.md` + агент `.claude/agents/security-reviewer.md` Electron-поверхностью (CSP-обход, широкий preload, не-loopback bind, PII в UI-метрики, spawn-env). — Acceptance: threat model включает рендерер/IPC.
+- [ ] (M31.3) `.claude/rules/testing.md`: зафиксировать, что JSX-UI не покрывается `node --test`; acceptance UI = `ui:build` + `electron` + ручная визуалка. — Acceptance: правило отражает UI-acceptance.
+- [ ] (M31.4) `.claude/skills/merge-milestone`: безопасное слияние завершённой SPLIT-ветки (проверить `ralph/runs/*`=done → `git merge` → `npm test` → `ui:build` → разрулить тривиальные ROADMAP/PROGRESS). — Acceptance: SKILL.md с чек-листом и командами.
+- [ ] (M31.5) `.claude/skills/ralph-run`: безопасный запуск/мониторинг прогона (сперва `ralph/runs/*.json` + `git worktree list`, PATH к claude, модель, worktree, стоп через STOP/MaxIterations). — Acceptance: SKILL.md.
+- [ ] (M31.6) `.claude/skills/verify-ui`: `ui:build` + `electron` + визуальная/CSP-проверка панели (аналог `verify-live-flow` для фронта). — Acceptance: SKILL.md с процедурой и гейтами.
+- [ ] (M31.7) Инстинкты (+ обновить `instincts/README.md`): worktree на общем дереве (`git checkout` уводит ветку под работающим агентом → изоляция через worktree+`ralph/runs/`); свериться с `ralph/runs/` перед запуском (был почти-дубль M22/M23); headless-Ralph требует залогиненного `claude` (`/login`), путь `claude.exe` в `AppData\Roaming\Claude\claude-code\<ver>`. — Acceptance: файлы-инстинкты + индекс.
+- [ ] (M31.8) `.claude/settings.json`: allowlist частых read-only команд (`git status`/`log`, `npm test`, `node --check`) для меньшего числа промптов; без прав на запись/сеть. — Acceptance: валидный JSON.
