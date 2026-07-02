@@ -37,3 +37,18 @@ This tool holds live credentials and real personal data. These rules are non-neg
 ## Network surface
 - The only expected outbound host is the configured DeepSeek API URL. Any new outbound request is a
   reviewable change — justify it and ensure timeouts + failure handling.
+
+## Electron panel surface (see also `frontend.md`)
+- **No open port, ever.** The panel is `loadFile` + IPC only. Adding an HTTP listener, a WebSocket
+  server, or any non-loopback bind to the panel is a security regression, not a feature.
+- **CSP must not be bypassed.** Prod CSP stays `default-src 'none'; script-src 'self'`. No inline
+  `<script>`, no CDN/remote assets, no `webSecurity: false`, no relaxing `will-navigate` /
+  `setWindowOpenHandler` blocks. The relaxed dev-CSP exists only behind `HH_UI_DEV=1`.
+- **Preload stays narrow.** `contextBridge` exposes named methods only — never raw `ipcRenderer`,
+  `fs`, or Node globals. Every new `window.api` method pairs with a reviewed `ipcMain.handle`.
+- **PII must not reach the renderer.** UI metrics/live payloads carry numbers, enums/statuses, and
+  timestamps only (`sanitizeEvent` whitelist). Vacancy titles/URLs, message texts, resume fragments,
+  and the API key never cross IPC into the UI — new payload fields get the same whitelist + test.
+- **Spawn env is secret-bearing.** Children spawned from the panel inherit env that may contain
+  `DEEPSEEK_API_KEY` — never log/serialize the spawn env; keep `nodeSpawnEnv()`
+  (`ELECTRON_RUN_AS_NODE`) as the single spawn-env builder.
