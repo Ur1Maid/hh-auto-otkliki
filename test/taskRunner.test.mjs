@@ -155,6 +155,53 @@ test('start: spawn бросает → 500, аккаунт не занят', () =
   assert.equal(runner.list().length, 0);
 });
 
+test('start: после сбоя spawn слот освобождён — повторный старт той же пары успешен (M29.2)', () => {
+  let failFirst = true;
+  const { runner } = makeRunner({
+    spawn: () => {
+      if (failFirst) {
+        failFirst = false;
+        throw new Error('spawn failed');
+      }
+      return makeFakeChild(6001);
+    },
+  });
+  assert.equal(runner.start({ task: 'messages', account: 'acc1' }).status, 500);
+  // Зарезервированный до spawn слот снят — та же пара стартует со второй попытки.
+  const r2 = runner.start({ task: 'messages', account: 'acc1' });
+  assert.equal(r2.ok, true);
+  assert.equal(r2.status, 200);
+  assert.equal(runner.list().length, 1);
+});
+
+// --- start: гонка двойного старта — слот резервируется ДО spawn (M29.2) ---
+test('start: повторный start той же пары ИЗНУТРИ spawn → 409, один процесс (M29.2)', () => {
+  // Модель гонки check→spawn: пока первый start ещё не вернулся (мы «внутри» его spawn),
+  // прилетает второй dash:start той же пары. Слот уже зарезервирован → 409, дубля нет.
+  let runnerRef = null;
+  let innerResult = null;
+  const spawnCalls = [];
+  const spawn = (execPath, args, opts) => {
+    spawnCalls.push({ execPath, args, opts });
+    if (!innerResult) {
+      innerResult = runnerRef.start({ task: 'messages', account: 'acc1' });
+    }
+    return makeFakeChild(7001);
+  };
+  const { runner } = makeRunner({ spawn });
+  runnerRef = runner;
+
+  const outer = runner.start({ task: 'messages', account: 'acc1' });
+  assert.equal(outer.ok, true);
+  assert.equal(outer.status, 200);
+  // Вложенный (гоночный) старт отклонён ещё до спавна.
+  assert.equal(innerResult.ok, false);
+  assert.equal(innerResult.status, 409);
+  // Процесс заспавнен ровно один раз, в реестре одна запись.
+  assert.equal(spawnCalls.length, 1);
+  assert.equal(runner.list().length, 1);
+});
+
 // --- list: снимок без child ---
 test('list: возвращает account/task/pid/live/startedAt без child', () => {
   const { runner } = makeRunner();

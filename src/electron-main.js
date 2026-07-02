@@ -274,6 +274,21 @@ app.on('window-all-closed', () => {
   // Намеренно ничего не делаем: приложение живёт в трее до «Выйти».
 });
 
-app.on('before-quit', () => {
+// M29.1: настоящий выход (меню трея «Выйти», app.quit из обработчика ошибок) обязан
+// останавливать запущенные задачи — иначе node-процессы review/messages/daemon осиротеют
+// и live-отклики продолжат идти без ведома пользователя. Первый before-quit с живыми
+// задачами откладывается (preventDefault), best-effort стопит их через stopAllTasks()
+// (аудит-лог — только task/account, без ключа/PII) и повторяет quit; повторный проходит насквозь.
+let tasksStoppedOnQuit = false;
+app.on('before-quit', (event) => {
   if (livePushTimer) clearInterval(livePushTimer);
+  if (tasksStoppedOnQuit) return;
+  tasksStoppedOnQuit = true;
+  if (runner.list().length === 0) return; // нечего останавливать — выходим сразу
+  event.preventDefault();
+  isQuitting = true; // повторный quit не должен спрятать окно в трей вместо выхода
+  console.log('[electron] выход: останавливаю запущенные задачи');
+  stopAllTasks()
+    .catch(() => {}) // stopAllTasks сам best-effort, страховка на всякий случай
+    .finally(() => app.quit());
 });
