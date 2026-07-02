@@ -2245,7 +2245,13 @@ console.log(`Аккаунты: ${args.accounts.join(', ')}.`);
 console.log(`DeepSeek включен: ${sharedDeepSeekContext.model}. Фрагментов базы знаний: ${sharedDeepSeekContext.knowledgeBase.length}.`);
 
 if (args.autoApply) {
-  const jobs = args.accounts.map((account) => processAccount(account, args, sharedDeepSeekContext));
+  // Изоляция аккаунтов (M27.1): падение одного прогона не роняет остальные,
+  // итоговый formatSummary выполняется всегда. Ошибка логируется литералом per-account.
+  const jobs = args.accounts.map((account) =>
+    processAccount(account, args, sharedDeepSeekContext).catch((error) => {
+      console.error(`[${account}] Прогон аккаунта упал: ${error?.message || error}`);
+    })
+  );
   await Promise.all(jobs);
 } else {
   for (const account of args.accounts) {
