@@ -10,45 +10,84 @@
   "RALPH: ALL DONE" в выводе.
 
 .PARAMETER MaxIterations  Максимум итераций (защита от runaway). По умолчанию 30.
-.PARAMETER Model          Модель оркестратора. По умолчанию claude-opus-4-8 (Opus думает/верифицирует).
-.PARAMETER Branch         Ветка разработки. По умолчанию ralph/auto. Для 🔀 SPLIT-майлстоунов —
-                          своя ветка на майлстоун (см. ralph/BRANCHES.md), напр. ralph/speed-messages.
+.PARAMETER Model          Модель оркестратора (главный цикл играет роль orchestrator). По умолчанию
+                          claude-fable-5 (Fable планирует/делегирует; субагенты implementer=Sonnet 5,
+                          ревьюеры=Opus 4.8 — по своим frontmatter в .claude/agents).
+.PARAMETER Branch         Ветка разработки. По умолчанию ralph/auto (в главном дереве). Любая другая
+                          ветка (🔀 SPLIT-майлстоун) АВТОМАТИЧЕСКИ гонится в собственном git worktree
+                          <родитель клона>/<хвост>-wt — параллельные прогоны не дерутся за одно дерево
+                          (см. ralph/BRANCHES.md). Существующий worktree переиспользуется.
 .PARAMETER Yolo           Полный автономный режим: --dangerously-skip-permissions. ОПАСНО, см. README.
 
 .EXAMPLE
   powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1
   powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1 -MaxIterations 10 -Yolo
-  powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1 -Branch ralph/speed-messages -MaxIterations 10
+  # 🔀 SPLIT-майлстоун — сам создаст/переиспользует worktree ../speed-apply-wt:
+  powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1 -Branch ralph/speed-apply -MaxIterations 10
 #>
 param(
   [int]$MaxIterations = 30,
-  [string]$Model = "claude-opus-4-8",
+  [string]$Model = "claude-fable-5",
   [string]$Branch = "ralph/auto",
   [switch]$Yolo
 )
 
 $ErrorActionPreference = "Stop"
 $ralphDir = $PSScriptRoot
-$root = Split-Path -Parent $ralphDir
-Set-Location $root
-
-$promptPath = Join-Path $ralphDir "PROMPT.md"
-$stopFile   = Join-Path $ralphDir "STOP"
-$logDir     = Join-Path $ralphDir "logs"
-New-Item -ItemType Directory -Force $logDir | Out-Null
+$root = Split-Path -Parent $ralphDir     # главный клон (где лежит этот скрипт)
+$BaseBranch = "ralph/auto"
 
 if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
   throw "CLI 'claude' не найден в PATH. Установи Claude Code и убедись, что 'claude' доступен."
 }
 
-# Работаем в изолированной ветке разработки, не на main. Ветка задаётся -Branch
-# (по умолчанию ralph/auto; для 🔀 SPLIT-майлстоунов — своя ветка, см. ralph/BRANCHES.md).
-$branch = (git rev-parse --abbrev-ref HEAD).Trim()
-if ($branch -ne $Branch) {
-  Write-Host "[ralph] Текущая ветка '$branch'. Переключаюсь на '$Branch'." -ForegroundColor Yellow
-  git show-ref --verify --quiet ("refs/heads/" + $Branch)
-  if ($?) { git checkout $Branch } else { git checkout -b $Branch }
+# --- Изоляция майлстоунов через git worktree (0 токенов модели) ---
+# Каждый 🔀 SPLIT-майлстоун гонится в СВОЁМ рабочем дереве (worktree), чтобы параллельные
+# прогоны Ralph не дрались за одно дерево (git не даёт держать ветку в двух worktree сразу).
+# Всё делается детерминированным shell'ом ЗДЕСЬ — агент про worktree ничего не знает и не тратит
+# на это ни одного вызова. Базовая ветка ($BaseBranch) работает прямо в главном дереве.
+# Путь worktree: <родитель клона>/<хвост-ветки>-wt (та же схема, что у ручных worktree:
+# ralph/speed-apply → ../speed-apply-wt). Существующий worktree ПЕРЕИСПОЛЬЗУЕТСЯ (не пересоздаём).
+if ($Branch -eq $BaseBranch) {
+  $workDir = $root
+  $cur = (git -C $root rev-parse --abbrev-ref HEAD).Trim()
+  if ($cur -ne $Branch) {
+    Write-Host "[ralph] Главное дерево на '$cur' → переключаю на '$Branch'." -ForegroundColor Yellow
+    git -C $root checkout $Branch
+  }
+} else {
+  $leaf = ($Branch -split '/')[-1]
+  $workDir = Join-Path (Split-Path -Parent $root) ($leaf + "-wt")
+
+  # Ветку нельзя держать в двух worktree: если она занята главным деревом — паркуем его на базу.
+  $mainCur = (git -C $root rev-parse --abbrev-ref HEAD).Trim()
+  if ($mainCur -eq $Branch) {
+    Write-Host "[ralph] '$Branch' занята главным деревом → паркую его на '$BaseBranch' (ветка живёт в worktree)." -ForegroundColor Yellow
+    git -C $root checkout $BaseBranch
+  }
+
+  if (Test-Path (Join-Path $workDir ".git")) {
+    Write-Host "[ralph] Переиспользую worktree: $workDir" -ForegroundColor DarkGray
+  } else {
+    git -C $root show-ref --verify --quiet ("refs/heads/" + $Branch)
+    if ($?) {
+      Write-Host "[ralph] Создаю worktree для '$Branch': $workDir" -ForegroundColor Yellow
+      git -C $root worktree add $workDir $Branch
+    } else {
+      Write-Host "[ralph] Новая ветка '$Branch' + worktree от '$BaseBranch': $workDir" -ForegroundColor Yellow
+      git -C $root worktree add -b $Branch $workDir $BaseBranch
+    }
+  }
 }
+
+Set-Location $workDir
+
+# Пути prompt/stop/logs — В РАБОЧЕМ ДЕРЕВЕ ветки (не в главном клоне): у каждого worktree свой
+# ralph/PROMPT.md (идентичен), свой STOP и свои logs — прогоны в разных ветках не мешают друг другу.
+$promptPath = Join-Path $workDir "ralph\PROMPT.md"
+$stopFile   = Join-Path $workDir "ralph\STOP"
+$logDir     = Join-Path $workDir "ralph\logs"
+New-Item -ItemType Directory -Force $logDir | Out-Null
 
 # Аргументы прав доступа для headless-режима.
 if ($Yolo) {
