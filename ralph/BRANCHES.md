@@ -134,3 +134,34 @@ git worktree list                        # какие рабочие дерев�
 ```
 Поля: `branch, milestone, status, startedUtc, endedUtc, pid, worktree, model, host`. Запись `running`
 со свежим `startedUtc` = ветка занята, не лезь. `done`/`stopped` = свободна.
+
+---
+
+## Полная карта веток и майлстоунов (M20–M31) — авторитетная
+
+Живой СТАТУС смотри в `ralph/runs/*.json` (см. выше) — здесь фиксирована только СТРУКТУРА
+(ветка ↔ майлстоун ↔ владение ↔ зависимости), она не меняется по ходу прогонов.
+
+| Майлстоун | Ветка (worktree) | Тема | Владеет (ключевое) | Зависит от / гейт |
+|---|---|---|---|---|
+| **M20** | `speed-messages` | сообщения-скорость | messages.js, threadScrollPlan, chatReady | — (влит в auto) |
+| **M21** | `speed-apply` | отклики-скорость | review.js, browser.js, slowMo, applyWait | — (влит в auto) |
+| **M22** | `ui-foundation` | UI каркас+тулинг | package.json, vite, **electron-main.js**, ui/**.jsx | — (волна 1) |
+| **M23** | `ui-design` | UI дизайн-система | ui/src/design/*.css, sandbox | — (волна 1) |
+| **M24** | `ui-parity` | UI разделы-паритет | ui/views/{Tasks,Live,History} | **слияние волны 1** (M22+M23) |
+| **M25** | `ui-newux` | UI новые разделы | ui/views/{Dashboard,Accounts,Settings,Onboarding} | **слияние волны 1** |
+| **M26** | (на `ralph/auto`) | UI интеграция+сдача | main.jsx+design-css, CLAUDE.md | слияние волны 2 (M24+M25) |
+| **M27** | `apply-resilience` | apply-устойчивость | review.js, flowFatal, fieldIndex | **слияние скорости** (M20+M21) ✔ уже влито |
+| **M28** | `apply-fastskip` | apply-fastskip | review.js, appliedCache | **M27** (та же review.js, последовательно) |
+| **M29** | `panel-lifecycle` | panel-lifecycle | **electron-main.js**, taskRunner.js | ⚠️ **M22** (electron-main.js!) → после волны 1 |
+| **M30** | `helper-hardening` | never-throw хелперы | urls.js, text.js | — (независим) |
+| **M31** | `claude-config` | .claude под проект | .claude/** | — (независим; слить до волны 2) |
+
+**⚠️ Конфликт-находка:** M29 и M22 ОБА владеют `src/electron-main.js` → параллельно нельзя; **M29
+стартовать после слияния волны 1** (билдится на electron-main.js от M22).
+
+**Порядок слияний (минимум конфликтов):**
+`M20,M21`✔ → `M30`,`M31` → `M27` → `M28`  ‖  UI: `M22,M23` → волна1-merge → `M24`,`M25`,`M29` → волна2-merge → `M26`.
+
+Каждая ветка = один майлстоун; `▶ ACTIVE` в её ROADMAP стоит только на своём; правила снижения
+конфликтов (непересекающиеся файлы / новый модуль / свой PROGRESS-Mnn / не авто-переход) — как выше.
