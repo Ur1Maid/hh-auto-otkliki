@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>Cloud UI — песочница</title>
+  <link rel="stylesheet" href="src/design/tokens.css">
+  <link rel="stylesheet" href="src/design/base.css">
+  <link rel="stylesheet" href="src/design/components.css">
+  <style>
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: var(--sp-6) var(--sp-5);
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: var(--sp-4);
+      margin-bottom: var(--sp-6);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar h1 {
+      font-size: var(--fs-xl);
+      font-weight: var(--fw-semibold);
+    }
+    #theme-toggle {
+      font-family: var(--font-sans);
+      font-size: var(--fs-sm);
+      font-weight: var(--fw-medium);
+      color: var(--accent-fg);
+      background: var(--accent);
+      border: none;
+      border-radius: var(--r-sm);
+      padding: var(--sp-2) var(--sp-4);
+      cursor: pointer;
+      transition: background var(--dur-fast) var(--ease);
+    }
+    #theme-toggle:hover { background: var(--accent-hover); }
+    section { margin-bottom: var(--sp-7); }
+    /* только заголовок секции: демо-h2 внутри секций должен показывать base.css */
+    section > h2 {
+      font-size: var(--fs-md);
+      font-weight: var(--fw-semibold);
+      color: var(--fg-muted);
+      margin-bottom: var(--sp-4);
+    }
+    .row { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
+    .swatch {
+      width: 160px;
+      height: 90px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      display: flex;
+      align-items: flex-end;
+      padding: var(--sp-2);
+      font-size: var(--fs-sm);
+      color: var(--fg-muted);
+    }
+    .swatch.base { background: var(--bg-base); }
+    .swatch.surface { background: var(--bg-surface); box-shadow: var(--shadow-2); }
+    .swatch.elevated { background: var(--bg-elevated); border-color: var(--border-strong); }
+    .swatch.inset { background: var(--bg-inset); }
+    .text-line + .text-line { margin-top: var(--sp-2); }
+    .text-lg { font-size: var(--fs-lg); color: var(--fg); }
+    .text-base { font-size: var(--fs-base); color: var(--fg-muted); }
+    .text-sm { font-size: var(--fs-sm); color: var(--fg-subtle); }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      border-radius: var(--r-full);
+      padding: var(--sp-1) var(--sp-4);
+      font-size: var(--fs-sm);
+      font-weight: var(--fw-medium);
+      margin-right: var(--sp-3);
+    }
+    .chip.solid { background: var(--accent); color: var(--accent-fg); }
+    .chip.soft { background: var(--accent-soft); color: var(--accent); }
+    .hero {
+      margin-top: var(--sp-4);
+      height: 64px;
+      border-radius: var(--r-lg);
+      background: var(--accent-gradient);
+    }
+    .pill {
+      display: inline-flex;
+      border-radius: var(--r-full);
+      padding: var(--sp-1) var(--sp-4);
+      font-size: var(--fs-sm);
+      font-weight: var(--fw-medium);
+      margin: 0 var(--sp-3) var(--sp-2) 0;
+      border: 1px solid;
+    }
+    .pill.success { background: var(--success-soft); color: var(--success); border-color: var(--success); }
+    .pill.warning { background: var(--warning-soft); color: var(--warning); border-color: var(--warning); }
+    .pill.danger { background: var(--danger-soft); color: var(--danger); border-color: var(--danger); }
+    .pill.info { background: var(--info-soft); color: var(--info); border-color: var(--info); }
+    .pill.neutral { background: var(--neutral-soft); color: var(--neutral); border-color: var(--neutral); }
+    .box {
+      width: 100px;
+      height: 64px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--fg-muted);
+      font-size: var(--fs-sm);
+    }
+    .box.r-sm { border-radius: var(--r-sm); }
+    .box.r-md { border-radius: var(--r-md); }
+    .box.r-lg { border-radius: var(--r-lg); }
+    .box.s1 { box-shadow: var(--shadow-1); }
+    .box.s2 { box-shadow: var(--shadow-2); }
+    .box.s3 { box-shadow: var(--shadow-3); }
+
+    /* Помощники для секций-примитивов (M23.4) */
+    .stack { display: flex; flex-direction: column; gap: var(--sp-3); }
+    .stat-card { width: 200px; }
+    .chart-placeholder {
+      height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--r-sm);
+      color: var(--fg-subtle);
+      font-size: var(--fs-sm);
+    }
+    .dot-row {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--sp-2);
+      margin-right: var(--sp-4);
+      font-size: var(--fs-sm);
+      color: var(--fg-muted);
+    }
+    .field-col { flex: 1 1 200px; }
+    .toast-static { max-width: 360px; }
+    /* .cui-modal-backdrop задаёт display:flex — прячем узел жёстче, пока не открыт */
+    .cui-modal-backdrop[hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <h1>Cloud UI — песочница</h1>
+      <button id="theme-toggle" type="button">Тема: тёмная</button>
+    </div>
+
+    <section>
+      <h2>Поверхности</h2>
+      <div class="row">
+        <div class="swatch base">bg-base</div>
+        <div class="swatch surface">bg-surface (shadow-2)</div>
+        <div class="swatch elevated">bg-elevated (border-strong)</div>
+        <div class="swatch inset">bg-inset</div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Текст</h2>
+      <div class="text-line text-lg">Основной текст — fg, fs-lg</div>
+      <div class="text-line text-base">Приглушённый текст — fg-muted, fs-base</div>
+      <div class="text-line text-sm">Едва заметный текст — fg-subtle, fs-sm</div>
+    </section>
+
+    <section>
+      <h2>Базовые стили (base.css)</h2>
+      <div>
+        <h1>Заголовок h1</h1>
+        <h2>Заголовок h2</h2>
+        <h3>Заголовок h3</h3>
+        <h4>Заголовок h4</h4>
+      </div>
+      <p>Пример текста со <strong>жирным</strong> фрагментом, <a href="#">ссылкой</a>, переменной <code>--fs-base</code> и <small>мелким текстом</small>.</p>
+      <button type="button">Нестилизованная кнопка (font: inherit)</button>
+    </section>
+
+    <section>
+      <h2>Акцент</h2>
+      <span class="chip solid">Сплошной чип</span>
+      <span class="chip soft">Мягкий чип</span>
+      <div class="hero"></div>
+    </section>
+
+    <section>
+      <h2>Семантика</h2>
+      <span class="pill success">Успех</span>
+      <span class="pill warning">Внимание</span>
+      <span class="pill danger">Ошибка</span>
+      <span class="pill info">Инфо</span>
+      <span class="pill neutral">Нейтрально</span>
+    </section>
+
+    <section>
+      <h2>Радиусы и тени</h2>
+      <div class="row">
+        <div class="box r-sm">r-sm</div>
+        <div class="box r-md">r-md</div>
+        <div class="box r-lg">r-lg</div>
+        <div class="box r-md s1">shadow-1</div>
+        <div class="box r-md s2">shadow-2</div>
+        <div class="box r-md s3">shadow-3</div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Карточки</h2>
+      <div class="cui-card" style="margin-bottom: var(--sp-4);">
+        <div class="cui-card__header">
+          <span class="cui-card__title">Заголовок карточки</span>
+          <span class="cui-badge cui-badge--info">Инфо</span>
+        </div>
+        <p>Тело карточки: произвольный контент — например описание виджета или список последних действий аккаунта.</p>
+      </div>
+
+      <div class="row" style="margin-bottom: var(--sp-4);">
+        <div class="cui-card stat-card">
+          <div class="cui-stat__value">128</div>
+          <div class="cui-stat__label">Откликов сегодня</div>
+          <div class="cui-stat__hint">+12 ко вчера</div>
+        </div>
+        <div class="cui-card stat-card">
+          <div class="cui-stat__value">7</div>
+          <div class="cui-stat__label">Активных аккаунтов</div>
+          <div class="cui-stat__hint">без изменений</div>
+        </div>
+        <div class="cui-card stat-card">
+          <div class="cui-stat__value">2</div>
+          <div class="cui-stat__label">Ошибок за час</div>
+          <div class="cui-stat__hint">−1 ко вчера</div>
+        </div>
+      </div>
+
+      <div class="cui-card">
+        <div class="cui-card__header">
+          <span class="cui-card__title">График откликов</span>
+        </div>
+        <div class="cui-chart-card__canvas">
+          <div class="chart-placeholder">canvas-плейсхолдер 220px</div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Кнопки</h2>
+      <div class="row">
+        <button type="button" class="cui-btn cui-btn--primary">Основная</button>
+        <button type="button" class="cui-btn cui-btn--ghost">Второстепенная</button>
+        <button type="button" class="cui-btn cui-btn--danger">Опасное действие</button>
+        <button type="button" class="cui-btn cui-btn--primary cui-btn--sm">Маленькая</button>
+        <button type="button" class="cui-btn cui-btn--ghost cui-btn--icon" aria-label="Настройки">⚙</button>
+        <button type="button" class="cui-btn cui-btn--ghost cui-btn--icon" aria-label="Закрыть">✕</button>
+        <button type="button" class="cui-btn cui-btn--primary" disabled>Недоступна</button>
+        <button type="button" class="cui-btn cui-btn--ghost" disabled>Недоступна (ghost)</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Бейджи</h2>
+      <div class="row">
+        <span class="cui-badge">Нейтральный</span>
+        <span class="cui-badge cui-badge--success">Успех</span>
+        <span class="cui-badge cui-badge--warning">Внимание</span>
+        <span class="cui-badge cui-badge--danger">Ошибка</span>
+        <span class="cui-badge cui-badge--info">Инфо</span>
+        <span class="cui-badge cui-badge--accent">Акцент</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Статус-точки</h2>
+      <div class="row">
+        <span class="dot-row"><span class="cui-dot cui-dot--working"></span>работает</span>
+        <span class="dot-row"><span class="cui-dot cui-dot--stalled"></span>завис</span>
+        <span class="dot-row"><span class="cui-dot cui-dot--captcha"></span>капча</span>
+        <span class="dot-row"><span class="cui-dot cui-dot--limit"></span>лимит</span>
+        <span class="dot-row"><span class="cui-dot cui-dot--logged-out"></span>разлогинен</span>
+        <span class="dot-row"><span class="cui-dot cui-dot--idle"></span>простой</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Прогресс</h2>
+      <div class="stack" style="max-width: 320px;">
+        <div class="cui-progress"><div class="cui-progress__bar" style="width: 35%;"></div></div>
+        <div class="cui-progress"><div class="cui-progress__bar" style="width: 80%;"></div></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Таблица</h2>
+      <table class="cui-table">
+        <thead>
+          <tr>
+            <th>Аккаунт</th>
+            <th>Задача</th>
+            <th>Статус</th>
+            <th>Прогресс</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>ivan.petrov</td>
+            <td>Отклики: DevOps</td>
+            <td><span class="cui-badge cui-badge--success">Готово</span></td>
+            <td><span class="dot-row"><span class="cui-dot cui-dot--working"></span>работает</span></td>
+          </tr>
+          <tr>
+            <td>maria.k</td>
+            <td>Проверка сообщений</td>
+            <td><span class="cui-badge cui-badge--warning">Лимит</span></td>
+            <td><span class="dot-row"><span class="cui-dot cui-dot--limit"></span>лимит</span></td>
+          </tr>
+          <tr>
+            <td>alex.dev</td>
+            <td>Обновление резюме</td>
+            <td><span class="cui-badge">Ожидание</span></td>
+            <td><span class="dot-row"><span class="cui-dot cui-dot--idle"></span>простой</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Вкладки</h2>
+      <div class="cui-tabs" id="tabs-demo">
+        <button type="button" class="cui-tabs__tab is-active">Управление</button>
+        <button type="button" class="cui-tabs__tab">Сейчас</button>
+        <button type="button" class="cui-tabs__tab">История</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>Переключатель</h2>
+      <div class="row">
+        <label class="cui-switch">
+          <input type="checkbox">
+          Dry-run
+        </label>
+        <label class="cui-switch">
+          <input type="checkbox" checked>
+          Автообновление
+        </label>
+      </div>
+    </section>
+
+    <section>
+      <h2>Поля</h2>
+      <div class="row">
+        <div class="cui-field field-col">
+          <label class="cui-field__label" for="f-name">Имя аккаунта</label>
+          <input class="cui-input" id="f-name" type="text" placeholder="ivan.petrov">
+          <span class="cui-field__hint">Как в config/accounts</span>
+        </div>
+        <div class="cui-field field-col">
+          <label class="cui-field__label" for="f-select">Регион поиска</label>
+          <select class="cui-select" id="f-select">
+            <option>Москва</option>
+            <option>Санкт-Петербург</option>
+            <option>Удалённо</option>
+          </select>
+        </div>
+        <div class="cui-field cui-field--error field-col">
+          <label class="cui-field__label" for="f-error">Ключевые слова</label>
+          <input class="cui-input" id="f-error" type="text">
+          <span class="cui-field__hint">Обязательное поле</span>
+        </div>
+        <div class="cui-field field-col">
+          <label class="cui-field__label" for="f-disabled">Лимит откликов</label>
+          <input class="cui-input" id="f-disabled" type="text" value="200" disabled>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Пустое состояние</h2>
+      <div class="cui-empty">
+        <div class="cui-empty__icon">📭</div>
+        <div class="cui-empty__title">Пока нет откликов</div>
+        <div class="cui-empty__hint">Запустите задачу, чтобы здесь появились данные</div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Скелетон</h2>
+      <div class="cui-card stack" style="max-width: 320px;">
+        <div class="cui-skeleton" style="width: 60%;"></div>
+        <div class="cui-skeleton" style="width: 40%;"></div>
+        <div class="cui-skeleton" style="width: 80%;"></div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Тосты</h2>
+      <div class="toast-static stack">
+        <div class="cui-toast">
+          <div class="cui-toast__title">Заголовок</div>
+          Обычное уведомление без семантики.
+        </div>
+        <div class="cui-toast cui-toast--success">Отклик отправлен успешно.</div>
+        <div class="cui-toast cui-toast--warning">Достигнут дневной лимит откликов.</div>
+        <div class="cui-toast cui-toast--danger">Аккаунт разлогинен, требуется вход.</div>
+      </div>
+      <button type="button" class="cui-btn cui-btn--ghost" id="toast-demo-btn" style="margin-top: var(--sp-4);">Показать тост</button>
+      <div class="cui-toast-host" id="toast-host"></div>
+    </section>
+
+    <section>
+      <h2>Модалка</h2>
+      <button type="button" class="cui-btn cui-btn--primary" id="modal-open-btn">Открыть модалку</button>
+      <div class="cui-modal-backdrop" id="modal-backdrop" hidden>
+        <div class="cui-modal">
+          <div class="cui-modal__header">
+            <h3>Подтверждение</h3>
+            <button type="button" class="cui-btn cui-btn--ghost cui-btn--icon" id="modal-close-btn" aria-label="Закрыть">✕</button>
+          </div>
+          <p>Вы уверены, что хотите остановить задачу для этого аккаунта?</p>
+          <div class="cui-modal__footer">
+            <button type="button" class="cui-btn cui-btn--ghost" id="modal-cancel-btn">Отмена</button>
+            <button type="button" class="cui-btn cui-btn--primary" id="modal-confirm-btn">Подтвердить</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Код-блок</h2>
+      <pre><code>npm.cmd run review:manual -- --account ivan.petrov --text DevOps --area 1 --limit 5
+npm.cmd test</code></pre>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var btn = document.getElementById('theme-toggle');
+      var STORAGE_KEY = 'cui-sandbox-theme';
+
+      function label(theme) {
+        return 'Тема: ' + (theme === 'light' ? 'светлая' : 'тёмная');
+      }
+
+      function applyTheme(theme) {
+        root.dataset.theme = theme;
+        btn.textContent = label(theme);
+      }
+
+      // file://-origin может запрещать localStorage — песочница должна работать и без него
+      function safeGet(key) {
+        try { return localStorage.getItem(key); } catch (e) { return null; }
+      }
+      function safeSet(key, value) {
+        try { localStorage.setItem(key, value); } catch (e) { /* без сохранения */ }
+      }
+
+      var saved = safeGet(STORAGE_KEY);
+      applyTheme(saved === 'light' ? 'light' : 'dark');
+
+      btn.addEventListener('click', function () {
+        var next = root.dataset.theme === 'light' ? 'dark' : 'light';
+        applyTheme(next);
+        safeSet(STORAGE_KEY, next);
+      });
+    })();
+
+    (function () {
+      // Вкладки — визуальная демонстрация переключения активного таба
+      var tabsDemo = document.getElementById('tabs-demo');
+      if (tabsDemo) {
+        tabsDemo.addEventListener('click', function (event) {
+          var tab = event.target.closest('.cui-tabs__tab');
+          if (!tab) return;
+          var tabs = tabsDemo.querySelectorAll('.cui-tabs__tab');
+          for (var i = 0; i < tabs.length; i++) {
+            tabs[i].classList.remove('is-active');
+          }
+          tab.classList.add('is-active');
+        });
+      }
+
+      // Тосты — живой показ временного уведомления в фиксированном хосте
+      var toastBtn = document.getElementById('toast-demo-btn');
+      var toastHost = document.getElementById('toast-host');
+      if (toastBtn && toastHost) {
+        toastBtn.addEventListener('click', function () {
+          var toast = document.createElement('div');
+          toast.className = 'cui-toast cui-toast--info';
+          toast.innerHTML = '<div class="cui-toast__title">Событие</div>Демонстрационное уведомление, исчезнет через 3 секунды.';
+          toastHost.appendChild(toast);
+          setTimeout(function () {
+            if (toast.parentNode) toast.parentNode.removeChild(toast);
+          }, 3000);
+        });
+      }
+
+      // Модалка — открытие/закрытие через кнопки и клик по подложке
+      var modalBackdrop = document.getElementById('modal-backdrop');
+      var modalOpenBtn = document.getElementById('modal-open-btn');
+      var modalCloseBtn = document.getElementById('modal-close-btn');
+      var modalCancelBtn = document.getElementById('modal-cancel-btn');
+      var modalConfirmBtn = document.getElementById('modal-confirm-btn');
+
+      function openModal() {
+        if (modalBackdrop) modalBackdrop.hidden = false;
+      }
+      function closeModal() {
+        if (modalBackdrop) modalBackdrop.hidden = true;
+      }
+
+      if (modalOpenBtn) modalOpenBtn.addEventListener('click', openModal);
+      if (modalCloseBtn) modalCloseBtn.addEventListener('click', closeModal);
+      if (modalCancelBtn) modalCancelBtn.addEventListener('click', closeModal);
+      if (modalConfirmBtn) modalConfirmBtn.addEventListener('click', closeModal);
+      if (modalBackdrop) {
+        modalBackdrop.addEventListener('click', function (event) {
+          if (event.target === modalBackdrop) closeModal();
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

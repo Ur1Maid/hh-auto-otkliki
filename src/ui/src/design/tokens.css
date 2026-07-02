@@ -1,0 +1,133 @@
+/*
+ * Cloud UI — дизайн-токены.
+ *
+ * Тёмная тема — дефолт (`:root`, `[data-theme="dark"]`),
+ * светлая тема — `[data-theme="light"]`.
+ *
+ * Все компоненты используют ТОЛЬКО `var(--...)`, без хардкода цветов.
+ */
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Фон и поверхности */
+  --bg-base: #0f1115;
+  --bg-surface: #171a21;
+  --bg-elevated: #1e232d;
+  --bg-inset: #0b0d11;
+  --border: #2a2f3a;
+  --border-strong: #3d4453;
+
+  /* Текст */
+  --fg: #e8eaf0;
+  --fg-muted: #a7adbb;
+  --fg-subtle: #6d7482;
+
+  /* Акцент */
+  --accent: #4da3ff;
+  --accent-hover: #6fb5ff;
+  --accent-soft: rgba(77, 163, 255, 0.14); /* чуть плотнее 12%-семантики: акценту нужен вес на тёмном */
+  --accent-fg: #0b0d11;
+  --accent-gradient: linear-gradient(135deg, #4da3ff 0%, #7bc4ff 100%);
+
+  /* Семантика */
+  --success: #7bd88f;
+  --success-soft: rgba(123, 216, 143, 0.12);
+  --warning: #ffb454;
+  --warning-soft: rgba(255, 180, 84, 0.12);
+  --danger: #ff6b6b;
+  --danger-soft: rgba(255, 107, 107, 0.12);
+  --info: #4cafef;
+  --info-soft: rgba(76, 175, 239, 0.12);
+  --neutral: #8a8f98;
+  --neutral-soft: rgba(138, 143, 152, 0.12);
+
+  /* Тени */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.35);
+  --shadow-3: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  /* Оверлей */
+  --overlay: rgba(15, 17, 21, 0.65); /* фон под модалкой */
+
+  /* Шкалы: отступы, радиусы */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --sp-7: 48px;
+
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-full: 999px;
+
+  /* Типографика */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --fs-xs: 11px;
+  --fs-sm: 12px;
+  --fs-base: 13px;
+  --fs-md: 15px;
+  --fs-lg: 18px;
+  --fs-xl: 22px;
+  --fs-2xl: 28px;
+  --lh-tight: 1.25;
+  --lh-normal: 1.5;
+  --fw-normal: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+  --fw-bold: 700;
+
+  /* Движение */
+  --ease: cubic-bezier(0.2, 0.6, 0.2, 1);
+  --dur-fast: 120ms;
+  --dur: 200ms;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Фон и поверхности */
+  --bg-base: #f4f6fa;
+  --bg-surface: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-inset: #e9edf3;
+  --border: #dde2ea;
+  --border-strong: #c2cad7;
+
+  /* Текст */
+  --fg: #1b2330;
+  --fg-muted: #5b6472;
+  --fg-subtle: #8b93a1;
+
+  /* Акцент */
+  --accent: #2a7de1;
+  --accent-hover: #1f6ccc;
+  --accent-soft: rgba(42, 125, 225, 0.12);
+  --accent-fg: #ffffff;
+  --accent-gradient: linear-gradient(135deg, #2a7de1 0%, #4da3ff 100%);
+
+  /* Семантика */
+  --success: #2e9e5b;
+  --success-soft: rgba(46, 158, 91, 0.12);
+  --warning: #c77700;
+  --warning-soft: rgba(199, 119, 0, 0.12);
+  --danger: #d64545;
+  --danger-soft: rgba(214, 69, 69, 0.12);
+  --info: #1c7ed6;
+  --info-soft: rgba(28, 126, 214, 0.12);
+  --neutral: #66707d;
+  --neutral-soft: rgba(102, 112, 125, 0.12);
+
+  /* Тени */
+  --shadow-1: 0 1px 2px rgba(27, 35, 48, 0.08);
+  --shadow-2: 0 4px 12px rgba(27, 35, 48, 0.10);
+  --shadow-3: 0 12px 32px rgba(27, 35, 48, 0.14);
+
+  /* Оверлей */
+  --overlay: rgba(27, 35, 48, 0.45); /* фон под модалкой */
+}
