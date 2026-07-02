@@ -355,7 +355,7 @@ messages.js): сбор тредов `collectThreadsScrolling` крутит до 
 - [ ] (M20.4) Ужать анти-бот паузу после отправки: дефолты `minDelayMs`/`maxDelayMs` в `processUnread` (messages.js:247-248) 2000/7000 → короче и в духе M13 (напр. 800/3000). ТОЛЬКО числа в messages.js — `pacing.js` НЕ трогать. Пауза только при `sent===true`, в dry-run пауз нет — сохранить. — Acceptance: пауза после ответа короче; dry-run без пауз; отправка не изменена.
 - [ ] (M20.5) Замер до/после: время сбора тредов + обработки N (dry-run, без отправки) в `ralph/PROGRESS-M20.md`. — Acceptance: зафиксировано снижение суммарного времени прохода сообщений.
 
-## M21 — Скорость: отклики быстрее 🔀 SPLIT→ralph/speed-apply
+## M21 — Скорость: отклики быстрее 🔀 SPLIT→ralph/speed-apply ▶ ACTIVE
 Боль (2026-07-02, от пользователя): прогон откликов (200 вакансий × 3 аккаунта) идёт очень долго.
 EVIDENCE (research-first): `launchBrowser` стартует с `slowMo: 80` (browser.js:21) — 80 мс на КАЖДОЕ
 действие Playwright по всему флоу; в apply/навигации россыпь СЛЕПЫХ фикс-снов: `waitForTimeout(900)`
