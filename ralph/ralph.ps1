@@ -155,7 +155,7 @@ for ($i = 1; $i -le $MaxIterations; $i++) {
   # время вызова переводим EAP в Continue и возвращаем обратно после.
   $prevEAP = $ErrorActionPreference
   $ErrorActionPreference = "Continue"
-  $null | & claude -p $prompt --model $Model --max-turns 80 @permArgs 2>&1 |
+  $null | & claude -p $prompt --model $Model --max-turns 40 @permArgs 2>&1 |
     Tee-Object -FilePath $log
   $ErrorActionPreference = $prevEAP
 
