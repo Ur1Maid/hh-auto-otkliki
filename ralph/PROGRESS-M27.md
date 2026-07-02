@@ -21,3 +21,12 @@
   импорте); верификация: `node --check src/review.js` ок, `npm test` 1358/0,
   code-reviewer (Opus) APPROVE без замечаний. Последовательный `--manual`-путь
   намеренно не тронут (вне скоупа M27.1).
+- 2026-07-03 (M27.2): новый чистый `src/lib/flowFatal.js` — `isFlowFatal(error)` распознаёт
+  «браузер/контекст/страница закрыты» (`Target closed`, `… has been closed`,
+  `Navigation failed because page was closed`); never-throws на любом входе. В catch
+  цикла вакансий processAccount (review.js:2187-2193) при fatal — одна запись
+  `[<account>] Браузер закрыт — прерываю прогон аккаунта: <message>` и `break` вместо
+  каскада N одинаковых ошибок; обычная обработка ошибки (summary/appendLog/heartbeat)
+  для этой ошибки сохранена, нефатальные ошибки — поведение без изменений.
+  Тест `test/flowFatal.test.mjs` (8 кейсов: фатальные варианты, восстановимые → false,
+  гарды null/undefined/NaN/объект без message). `node --check` ок, `npm test` 1366/0.

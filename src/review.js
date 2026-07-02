@@ -53,6 +53,7 @@ import {
 import { detectAntiBot, RUN_STATE_CAPTCHA } from './lib/runState.js';
 import { withTimeout } from './lib/withTimeout.js';
 import { buildRunCounters } from './lib/runCounters.js';
+import { isFlowFatal } from './lib/flowFatal.js';
 
 
 const DEFAULT_LIMIT = 200;
@@ -2183,6 +2184,13 @@ async function processAccount(account, args, sharedDeepSeekContext) {
           ts: new Date(),
           counts: runCounts(),
         });
+        // M27.2: страница/контекст/браузер закрыты — каждая следующая вакансия упадёт
+        // той же ошибкой (каскад одинаковых записей). Прерываем цикл ОДНОЙ записью;
+        // finally ниже закрывает браузер, другие аккаунты не затронуты (изоляция M27.1).
+        if (isFlowFatal(error)) {
+          console.error(`[${account}] Браузер закрыт — прерываю прогон аккаунта: ${error.message}`);
+          break;
+        }
       }
 
       // Анти-бот-пейсинг: человеческая рандомная пауза между откликами.
