@@ -27,3 +27,20 @@
   (Opus) APPROVE WITH NITS — оба нита закрыты (localStorage-guard, комментарий к 14%-альфе accent-soft);
   security-reviewer не требовался (нет секретов/сети/PII). Имплементация — субагент implementer (Sonnet)
   по точному спеку оркестратора.
+- 2026-07-02 (M23.2) `src/ui/src/design/base.css` — reset + типографика на токенах. Modern-reset
+  (`box-sizing: border-box` на всё, `* { margin: 0 }`) + документ (bg/fg/font/transition на body),
+  типографика h1–h6 (fs-2xl→fs-sm, lh-tight, fw-semibold; h6/small — fg-muted), strong/b, ссылки
+  (accent + hover-underline), code/pre/kbd (font-mono; code — bg-inset/border/r-sm), формы
+  (`font: inherit`, button cursor:pointer), медиа (block, max-width 100%), доступность
+  (`:focus-visible` accent-outline, `::selection` accent/accent-fg, `prefers-reduced-motion`).
+  Цвета ТОЛЬКО `var(--...)` — все 25 используемых переменных сверены с tokens.css. `sandbox.html`:
+  подключён base.css, инлайн-дубли (глобальный box-sizing, body-блок, `margin:0` заголовков)
+  удалены; добавлена демо-секция «Базовые стили (base.css)» (h1–h4, p со strong/a/code/small,
+  нестилизованная кнопка); `section h2`→`section > h2`, чтобы демо-заголовки внутри секции
+  показывали именно base.css. Прогнано: `npm test` 1321/0 зелёный; headless-Chromium на file:// —
+  обе темы: h1 28px/600, демо-h2 22px (инлайн не перебивает), link/code/button стилизованы,
+  body margin 0, transition тем работает (проверка стилей после 400мс — transition-артефакт учтён);
+  скриншоты обеих тем просмотрены. Ревью: code-reviewer (Opus) APPROVE WITH NITS — оба нита
+  намеренные/вне скоупа (глобальный margin-reset = осознанный modern-reset паттерн, на нём держится
+  скоупинг демо; `pre`-паддинги/overflow → M23.3 components.css). security-reviewer не требовался
+  (чистый CSS/статический HTML, без секретов/сети/PII).

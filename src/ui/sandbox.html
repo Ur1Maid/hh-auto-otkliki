@@ -4,17 +4,8 @@
   <meta charset="utf-8">
   <title>Cloud UI — песочница</title>
   <link rel="stylesheet" href="src/design/tokens.css">
+  <link rel="stylesheet" href="src/design/base.css">
   <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: var(--bg-base);
-      color: var(--fg);
-      font-family: var(--font-sans);
-      font-size: var(--fs-base);
-      line-height: var(--lh-normal);
-      transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
-    }
     .wrap {
       max-width: 960px;
       margin: 0 auto;
@@ -31,7 +22,6 @@
     .topbar h1 {
       font-size: var(--fs-xl);
       font-weight: var(--fw-semibold);
-      margin: 0;
     }
     #theme-toggle {
       font-family: var(--font-sans);
@@ -47,11 +37,12 @@
     }
     #theme-toggle:hover { background: var(--accent-hover); }
     section { margin-bottom: var(--sp-7); }
-    section h2 {
+    /* только заголовок секции: демо-h2 внутри секций должен показывать base.css */
+    section > h2 {
       font-size: var(--fs-md);
       font-weight: var(--fw-semibold);
       color: var(--fg-muted);
-      margin: 0 0 var(--sp-4);
+      margin-bottom: var(--sp-4);
     }
     .row { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
     .swatch {
@@ -145,6 +136,18 @@
       <div class="text-line text-lg">Основной текст — fg, fs-lg</div>
       <div class="text-line text-base">Приглушённый текст — fg-muted, fs-base</div>
       <div class="text-line text-sm">Едва заметный текст — fg-subtle, fs-sm</div>
+    </section>
+
+    <section>
+      <h2>Базовые стили (base.css)</h2>
+      <div>
+        <h1>Заголовок h1</h1>
+        <h2>Заголовок h2</h2>
+        <h3>Заголовок h3</h3>
+        <h4>Заголовок h4</h4>
+      </div>
+      <p>Пример текста со <strong>жирным</strong> фрагментом, <a href="#">ссылкой</a>, переменной <code>--fs-base</code> и <small>мелким текстом</small>.</p>
+      <button type="button">Нестилизованная кнопка (font: inherit)</button>
     </section>
 
     <section>
