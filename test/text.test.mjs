@@ -106,3 +106,9 @@ test('cleanGeneratedAnswer: убирает "Меня зовут " фрагмен
 test('cleanGeneratedAnswer: обрезает пробелы', () => {
   assert.equal(cleanGeneratedAnswer('  привет  '), 'привет');
 });
+
+test('cleanGeneratedAnswer: не-строка → пустая строка, не бросает', () => {
+  assert.equal(cleanGeneratedAnswer(null), '');
+  assert.equal(cleanGeneratedAnswer(undefined), '');
+  assert.equal(cleanGeneratedAnswer(42), '');
+});

@@ -1,6 +1,7 @@
 // Чистые текстовые хелперы: парсинг JSON из модели, очистка сгенерированных ответов.
 
 export function cleanGeneratedAnswer(answer) {
+  if (typeof answer !== 'string') return '';
   return answer
     .replace(/^["'`]+|["'`]+$/g, '')
     .replace(/^NO_ANSWER$/i, '')

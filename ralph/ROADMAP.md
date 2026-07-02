@@ -499,7 +499,7 @@ check→spawn в `taskRunner` (taskRunner.js:95–111).
 **Не трогать:** всё остальное.
 **Инвариант:** поведение на ВАЛИДНОМ входе не менять — только добавить never-throw для мусора.
 - [x] (M30.1) `urls.js`: `typeof url !== 'string' → ''`; `new URL()` в try/catch → ''; расширить тест (null/undefined/число/битый URL → ''). — Acceptance: не бросает на любом входе; валидные URL нормализуются как раньше; `npm test` зелёный.
-- [ ] (M30.2) `text.js` `cleanGeneratedAnswer`: не-строка → ''; тест на null/undefined/число. — Acceptance: не бросает; фильтры на валидном тексте не изменены.
+- [x] (M30.2) `text.js` `cleanGeneratedAnswer`: не-строка → ''; тест на null/undefined/число. — Acceptance: не бросает; фильтры на валидном тексте не изменены.
 
 ## M31 — .claude: конфиг под текущий проект (правила/скиллы/инстинкты) 🔀 SPLIT→ralph/claude-config
 Заказ (2026-07-02): подтянуть `.claude/**` под то, чем проект стал (Electron-панель, Vite/Preact UI,
