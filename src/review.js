@@ -1305,7 +1305,8 @@ async function fillDeepSeekTextFields(page, deepSeekContext, vacancy) {
 
     if (!textToFill) continue;
 
-    await field.fill(textToFill);
+    // M27.3: отцепившийся/пропавший input не должен ронять вакансию — как остальные DOM-вызовы.
+    await field.fill(textToFill).catch(() => {});
     filled += 1;
   }
 
@@ -1638,7 +1639,8 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
     if (!(await input.isVisible().catch(() => false))) continue;
     if ((await input.inputValue().catch(() => '')).trim()) continue;
 
-    await input.fill(value);
+    // M27.3: отцепившийся/пропавший input не должен ронять вакансию — как остальные DOM-вызовы.
+    await input.fill(value).catch(() => {});
     filled += 1;
   }
 

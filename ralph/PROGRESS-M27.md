@@ -30,3 +30,11 @@
   для этой ошибки сохранена, нефатальные ошибки — поведение без изменений.
   Тест `test/flowFatal.test.mjs` (8 кейсов: фатальные варианты, восстановимые → false,
   гарды null/undefined/NaN/объект без message). `node --check` ок, `npm test` 1366/0.
+- 2026-07-03 (M27.3): два последних незащищённых DOM-вызова формы —
+  `field.fill(textToFill)` (review.js:1309, мёртвый per-field путь fillDeepSeekTextFields)
+  и `input.fill(value)` (review.js:1643, живой fillDeepSeekFormBatch) — обёрнуты в
+  `.catch(() => {})` по установленному паттерну best-effort вызовов. Отцепившийся input
+  больше не роняет вакансию исключением наружу. Детект полей, маркер
+  `data-deepseek-attempted` и счётчики `filled` не тронуты. Нового теста нет
+  (fill — Playwright-вызов внутри review.js, чистого модуля не появилось;
+  smoke `node --check` покрывает). `node --check src/review.js` ок, `npm test` 1366/0.
