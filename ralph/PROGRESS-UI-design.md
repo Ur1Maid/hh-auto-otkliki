@@ -44,3 +44,24 @@
   намеренные/вне скоупа (глобальный margin-reset = осознанный modern-reset паттерн, на нём держится
   скоупинг демо; `pre`-паддинги/overflow → M23.3 components.css). security-reviewer не требовался
   (чистый CSS/статический HTML, без секретов/сети/PII).
+- 2026-07-02 (M23.3) `src/ui/src/design/components.css` — все компонентные примитивы `.cui-*`:
+  карточки (`.cui-card`, `__header/__title`, `.cui-chart-card__canvas`), StatCard (`.cui-stat__value/
+  __label/__hint`), кнопки (`.cui-btn` + `--primary/--ghost/--danger/--icon/--sm`, `:disabled`,
+  hover-гарды `:not(:disabled)`), бейджи (`.cui-badge` = neutral-база + `--success/--warning/--danger/
+  --info/--accent`, стиль пилюль из песочницы), StatusDot (`.cui-dot--working` с pulse-анимацией /
+  `--stalled/--captcha/--limit/--logged-out|--logged_out/--idle` — зеркалит liveness liveStatus.js:25-30
+  и цвета старой панели index.html:42-47), прогресс (`.cui-progress`+`__bar` на accent-gradient),
+  таблица, тосты (`.cui-toast-host`, `.cui-toast` + 4 варианта, slide-in), модалка
+  (`.cui-modal-backdrop` на новом токене `--overlay` — единственное дополнение tokens.css, обе темы),
+  вкладки, CSS-only switch на чекбоксе, поля (`.cui-field`, `.cui-input/.cui-select`, `--error` с
+  danger-фокус-кольцом), `.cui-empty`, `.cui-skeleton` (shimmer), `pre`-блоки (закрыт отложенный нит
+  M23.2). Хардкода цветов 0 — grep `#hex|rgb(|hsl(` по components.css пуст; все 49 `var(--…)` сверены
+  с tokens.css; infinite-анимации гасятся глобальным prefers-reduced-motion из base.css. Прогнано:
+  `npm test` 1321/0 зелёный; headless-Chromium превью ВСЕХ компонентов в обеих темах (скриншоты
+  просмотрены + programmatic-проверки: btn--primary=--accent, backdrop=--overlay, dot--working=
+  --success, switch:checked=--accent, прогресс-бар >0). Ревью: code-reviewer (Opus) APPROVE WITH
+  NITS — ниты 1-2 исправлены (красное фокус-кольцо у error-поля вместо синего; комментарий
+  danger-кнопки описывал hover вместо дефолта), ниты 3-4 приняты как осознанные (soft-кольцо
+  фокуса инпутов при accent-рамке; `pre` в components.css — закрытие нита M23.2). security-reviewer
+  не требовался (чистый CSS, без секретов/сети/PII). Имплементация — субагент implementer (Sonnet)
+  по спеку оркестратора; sandbox.html не тронут — полная витрина = M23.4.

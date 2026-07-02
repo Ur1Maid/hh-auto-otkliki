@@ -1,0 +1,566 @@
+/*
+ * Cloud UI — компонентные примитивы.
+ *
+ * Классы с префиксом `.cui-`, построенные ТОЛЬКО на `var(--...)` из tokens.css —
+ * без хардкода цветов. Подключается после base.css.
+ *
+ * Позже эти классы используют Preact-примитивы (M22.6) и песочница (M23.4).
+ */
+
+/* Карточки */
+
+.cui-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: var(--sp-4);
+  box-shadow: var(--shadow-1);
+}
+
+.cui-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+
+.cui-card__title {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--fg-muted);
+}
+
+/* ChartCard = обычная .cui-card + этот холст */
+.cui-chart-card__canvas {
+  position: relative;
+  height: 220px;
+}
+
+/* KPI-карточка (StatCard) */
+
+.cui-stat__value {
+  font-size: var(--fs-2xl);
+  font-weight: var(--fw-bold);
+  line-height: var(--lh-tight);
+}
+
+.cui-stat__label {
+  font-size: var(--fs-sm);
+  color: var(--fg-muted);
+  margin-top: var(--sp-1);
+}
+
+.cui-stat__hint {
+  font-size: var(--fs-xs);
+  color: var(--fg-subtle);
+  margin-top: var(--sp-1);
+}
+
+/* Кнопки */
+
+.cui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-4);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-base);
+  font-weight: var(--fw-medium);
+  font-family: var(--font-sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+  background: transparent;
+  color: var(--fg);
+}
+
+.cui-btn--primary {
+  background: var(--accent);
+  color: var(--accent-fg);
+}
+
+.cui-btn--primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.cui-btn--ghost {
+  border-color: var(--border);
+}
+
+.cui-btn--ghost:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+/* по умолчанию неплотная заливка, чтобы опасная кнопка не кричала; сплошная — только на hover */
+.cui-btn--danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.cui-btn--danger:hover:not(:disabled) {
+  background: var(--danger);
+  color: var(--accent-fg);
+}
+
+/* квадратная, для иконок */
+.cui-btn--icon {
+  padding: var(--sp-2);
+}
+
+.cui-btn--sm {
+  padding: var(--sp-1) var(--sp-3);
+  font-size: var(--fs-sm);
+}
+
+.cui-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Бейджи (пилюли статусов) */
+
+.cui-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  border-radius: var(--r-full);
+  padding: 2px var(--sp-3);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  border: 1px solid var(--neutral);
+  background: var(--neutral-soft);
+  color: var(--neutral);
+  line-height: var(--lh-normal);
+}
+
+.cui-badge--success {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: var(--success);
+}
+
+.cui-badge--warning {
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: var(--warning);
+}
+
+.cui-badge--danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.cui-badge--info {
+  background: var(--info-soft);
+  color: var(--info);
+  border-color: var(--info);
+}
+
+.cui-badge--accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Индикатор живости (StatusDot) */
+
+.cui-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-full);
+  background: var(--neutral);
+  vertical-align: middle;
+  flex-shrink: 0;
+}
+
+.cui-dot--working {
+  background: var(--success);
+  animation: cui-pulse 1.6s var(--ease) infinite;
+}
+
+@keyframes cui-pulse {
+  from { box-shadow: 0 0 0 0 var(--success-soft); }
+  to { box-shadow: 0 0 0 6px transparent; }
+}
+
+.cui-dot--stalled {
+  background: var(--danger);
+}
+
+.cui-dot--captcha {
+  background: var(--warning);
+}
+
+.cui-dot--limit {
+  background: var(--warning);
+}
+
+/* состояние в данных называется `logged_out` — страхуемся от обеих конвенций написания */
+.cui-dot--logged-out,
+.cui-dot--logged_out {
+  background: var(--danger);
+}
+
+.cui-dot--idle {
+  background: var(--neutral);
+}
+
+/* Прогресс */
+
+.cui-progress {
+  height: 6px;
+  background: var(--bg-inset);
+  border-radius: var(--r-full);
+  overflow: hidden;
+}
+
+/* ширину задаёт инлайн-стиль потребителя */
+.cui-progress__bar {
+  height: 100%;
+  background: var(--accent-gradient);
+  border-radius: var(--r-full);
+  transition: width var(--dur) var(--ease);
+  width: 0;
+}
+
+/* Таблица */
+
+.cui-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-base);
+}
+
+.cui-table th {
+  text-align: left;
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-semibold);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--fg-subtle);
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.cui-table td {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+}
+
+.cui-table tbody tr:hover td {
+  background: var(--bg-elevated);
+}
+
+.cui-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* Тосты */
+
+.cui-toast-host {
+  position: fixed;
+  right: var(--sp-5);
+  bottom: var(--sp-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  z-index: 100;
+  max-width: 360px;
+}
+
+.cui-toast {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-3);
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-base);
+  animation: cui-toast-in var(--dur) var(--ease);
+}
+
+.cui-toast--success {
+  border-left-color: var(--success);
+}
+
+.cui-toast--warning {
+  border-left-color: var(--warning);
+}
+
+.cui-toast--danger {
+  border-left-color: var(--danger);
+}
+
+.cui-toast--info {
+  border-left-color: var(--info);
+}
+
+.cui-toast__title {
+  font-weight: var(--fw-semibold);
+  margin-bottom: var(--sp-1);
+}
+
+@keyframes cui-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--sp-2));
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Модальное окно */
+
+.cui-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--overlay);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-5);
+  z-index: 90;
+}
+
+/* переиспользуем кейфрейм cui-toast-in */
+.cui-modal {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-3);
+  padding: var(--sp-5);
+  width: 100%;
+  max-width: 480px;
+  animation: cui-toast-in var(--dur) var(--ease);
+}
+
+.cui-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--sp-4);
+}
+
+.cui-modal__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--sp-3);
+  margin-top: var(--sp-5);
+}
+
+/* Вкладки (Tabs) */
+
+.cui-tabs {
+  display: flex;
+  gap: var(--sp-1);
+  border-bottom: 1px solid var(--border);
+}
+
+.cui-tabs__tab {
+  padding: var(--sp-2) var(--sp-4);
+  background: transparent;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  color: var(--fg-muted);
+  font-size: var(--fs-base);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+
+.cui-tabs__tab:hover {
+  color: var(--fg);
+}
+
+.cui-tabs__tab.is-active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+/* Переключатель (Switch) — CSS-only через чекбокс */
+
+.cui-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  cursor: pointer;
+  font-size: var(--fs-base);
+}
+
+.cui-switch input {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: var(--r-full);
+  background: var(--bg-inset);
+  border: 1px solid var(--border-strong);
+  position: relative;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+  flex-shrink: 0;
+}
+
+.cui-switch input::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--r-full);
+  background: var(--fg-muted);
+  transition: transform var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+
+.cui-switch input:checked {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.cui-switch input:checked::after {
+  transform: translateX(14px);
+  background: var(--accent-fg);
+}
+
+/* Поля ввода */
+
+.cui-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+
+.cui-field__label {
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-medium);
+  color: var(--fg-muted);
+}
+
+.cui-input,
+.cui-select {
+  background: var(--bg-inset);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-base);
+  font-family: var(--font-sans);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  min-width: 0;
+  width: 100%;
+}
+
+.cui-input:focus,
+.cui-select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.cui-input::placeholder {
+  color: var(--fg-subtle);
+}
+
+.cui-input:disabled,
+.cui-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cui-field__hint {
+  font-size: var(--fs-xs);
+  color: var(--fg-subtle);
+}
+
+.cui-field--error .cui-input,
+.cui-field--error .cui-select {
+  border-color: var(--danger);
+}
+
+.cui-field--error .cui-field__hint {
+  color: var(--danger);
+}
+
+/* фокус-кольцо у поля с ошибкой — красное, в тон рамке */
+.cui-field--error .cui-input:focus,
+.cui-field--error .cui-select:focus {
+  box-shadow: 0 0 0 3px var(--danger-soft);
+}
+
+/* Пустое состояние */
+
+.cui-empty {
+  text-align: center;
+  padding: var(--sp-7) var(--sp-5);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md);
+  color: var(--fg-muted);
+}
+
+.cui-empty__icon {
+  font-size: var(--fs-2xl);
+  margin-bottom: var(--sp-2);
+}
+
+.cui-empty__title {
+  font-weight: var(--fw-semibold);
+  color: var(--fg);
+  margin-bottom: var(--sp-1);
+}
+
+.cui-empty__hint {
+  font-size: var(--fs-sm);
+  color: var(--fg-subtle);
+}
+
+/* Скелетон загрузки */
+
+.cui-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-inset);
+  border-radius: var(--r-sm);
+  min-height: 14px;
+}
+
+.cui-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--neutral-soft), transparent);
+  animation: cui-shimmer 1.4s var(--ease) infinite;
+}
+
+@keyframes cui-shimmer {
+  to { transform: translateX(100%); }
+}
+
+/* Код-блоки — закрывает отложенный нит ревью M23.2 (pre без паддингов в base.css) */
+
+pre {
+  background: var(--bg-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: var(--sp-3);
+  overflow-x: auto;
+}
+
+/* pre уже даёт рамку — вложенный code не дублирует */
+pre code {
+  background: transparent;
+  border: none;
+  padding: 0;
+}
