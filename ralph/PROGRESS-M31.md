@@ -17,3 +17,6 @@
   закоммичен как **`ralph/staged-m31/frontend.md`**. Человеку для закрытия M31.1 достаточно:
   `git mv ralph/staged-m31/frontend.md .claude/rules/frontend.md` + commit + `[x]` в ROADMAP.
   Либо дать allow-правило на запись `.claude/**` — тогда ралф доведёт сам (и M31.2–M31.8 тоже).
+- 2026-07-03 — M31.1 DONE (разблокировано): интерактивная сессия (гейт не действует) выполнила
+  `git mv ralph/staged-m31/frontend.md .claude/rules/frontend.md`. `ralph/staged-m31/` больше нет.
+  Оставшиеся M31.2–M31.8 делаются той же интерактивной сессией дальше.
