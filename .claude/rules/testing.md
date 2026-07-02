@@ -26,6 +26,15 @@ ESM + `node --test` setup. Applies to everything under `src/` and `test/`.
 - Tests must not call the network, launch a browser, read real account PII, or depend on
   `Date.now()` / wall-clock. Pass explicit `Date`/timestamps (see `schedule.js`, `daemonPlan.js`).
 
+## UI (JSX/renderer) — not covered by `node --test`
+- The Vite + Preact renderer (`src/ui/src/**`) is JSX and is **not** imported by `node --test` —
+  don't try to unit-test it with the Node runner or add a JS test framework for it.
+- UI acceptance instead = `npm.cmd run ui:build` passes + `npm.cmd run electron` opens the window
+  offline + manual visual check in both themes + DevTools Network stays empty (strict CSP). Treat it
+  like the DOM tasks: research-first, evidence over assumption (see `frontend.md`).
+- Logic that *can* be pure (sanitizers, formatters, IPC payload shaping) belongs in `src/lib/**`
+  where `node --test` covers it — don't bury testable logic inside JSX components.
+
 ## CI (`.github/workflows/ci.yml`)
 - CI runs `npm test` on every push/PR with `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` (pure tests only).
 - `npm ci` needs `package-lock.json` committed — if CI install fails, that's the cause.
