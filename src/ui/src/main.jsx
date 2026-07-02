@@ -1,37 +1,48 @@
 import { render } from 'preact';
 import './skeleton.css';
-import { hasBridge } from './api.js';
 import { startDataLayer, metrics, live, accounts, tasks } from './state/data.js';
 import { theme, initTheme } from './state/theme.js';
 import { toasts } from './state/toasts.js';
+import { route, initRouter } from './router.js';
+import { AppShell } from './components/AppShell.jsx';
+import { ToastHost } from './components/ToastHost.jsx';
+import { Dashboard } from './views/Dashboard.jsx';
+import { Accounts } from './views/Accounts.jsx';
+import { Tasks } from './views/Tasks.jsx';
+import { Live } from './views/Live.jsx';
+import { History } from './views/History.jsx';
+import { Settings } from './views/Settings.jsx';
+import { Onboarding } from './views/Onboarding.jsx';
 
-// Каркас-экран (M22.2) + слой состояния (M22.4): сигналы наполняются из IPC ещё до появления
-// разделов (роутер/AppShell — M22.5). Строка статуса ниже — видимое подтверждение, что данные
-// текут; полноценный рендер данных придёт в M22.5–M22.6/M24.
+// Каркас M22.5: хеш-роутер выбирает вид (заглушки — наполнят M24/M25), AppShell даёт
+// сайдбар/топбар/тумблер темы, ToastHost рендерит очередь тостов. Слой состояния (M22.4)
+// стартует до рендера — сигналы наполняются из IPC независимо от текущего раздела.
 initTheme();
+initRouter();
 startDataLayer();
 
 // Отладочный доступ к сигналам из DevTools (acceptance M22.4): в консоли
 // __hhState.accounts.value и т.п. Данные и так отданы рендереру по IPC (числа/статусы, без PII).
-globalThis.__hhState = { metrics, live, accounts, tasks, toasts, theme };
+globalThis.__hhState = { metrics, live, accounts, tasks, toasts, theme, route };
+
+/** id раздела (router.js ROUTES) → компонент вида. Неизвестный id роутер сам сводит к дефолту. */
+const VIEWS = {
+  dashboard: Dashboard,
+  accounts: Accounts,
+  tasks: Tasks,
+  live: Live,
+  history: History,
+  settings: Settings,
+  onboarding: Onboarding,
+};
 
 function App() {
-  const liveAt = live.value && live.value.generatedAt
-    ? new Date(live.value.generatedAt).toLocaleTimeString('ru')
-    : '—';
+  const View = VIEWS[route.value] || Dashboard;
   return (
-    <main class="skeleton-screen">
-      <h1>hh-auto-otkliki — панель управления</h1>
-      <p class="skeleton-note">Каркас Cloud UI загружен. Разделы появятся в следующих задачах.</p>
-      <p class="skeleton-note">
-        {'IPC-мост: ' + (hasBridge() ? 'подключён' : 'недоступен')}
-        {' · аккаунтов: ' + accounts.value.length}
-        {' · задач запущено: ' + tasks.value.length}
-        {' · метрики: ' + (metrics.value ? 'ок' : '—')}
-        {' · live: ' + liveAt}
-        {' · тема: ' + theme.value}
-      </p>
-    </main>
+    <AppShell>
+      <View />
+      <ToastHost />
+    </AppShell>
   );
 }
 

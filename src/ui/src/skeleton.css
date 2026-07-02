@@ -1,13 +1,112 @@
 /* Временный минимальный стиль каркаса (ветка M22, самодостаточная сборка).
    НЕ дизайн-система: токены/компоненты Cloud UI живут в src/ui/src/design/* (территория M23)
-   и заменят этот файл при интеграции в M26. Палитра повторяет старую панель. */
-:root { color-scheme: light dark; }
+   и заменят этот файл при интеграции в M26. Тёмная палитра повторяет старую панель;
+   тема переключается через [data-theme] на <html> (state/theme.js). */
+:root {
+  color-scheme: dark;
+  --bg: #0f1115;
+  --panel: #151922;
+  --border: #262c38;
+  --text: #e6e6e6;
+  --muted: #8a8f98;
+  --accent: #4f8cff;
+  --ok: #2ea36c;
+  --err: #d05050;
+}
+[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --panel: #ffffff;
+  --border: #d9dee6;
+  --text: #1d2026;
+  --muted: #5d6470;
+  --accent: #2563eb;
+  --ok: #1e8a58;
+  --err: #b93c3c;
+}
 body {
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   margin: 0;
-  padding: 24px;
-  background: #0f1115;
-  color: #e6e6e6;
+  background: var(--bg);
+  color: var(--text);
 }
-.skeleton-screen h1 { font-size: 20px; margin: 0 0 4px; }
-.skeleton-note { color: #8a8f98; font-size: 13px; }
+
+/* Каркас: сайдбар + колонка топбар/контент */
+.shell { display: flex; min-height: 100vh; }
+.sidebar {
+  width: 200px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+}
+.sidebar-brand { padding: 16px; font-weight: 600; font-size: 14px; }
+.sidebar-nav { display: flex; flex-direction: column; padding: 0 8px; gap: 2px; }
+.nav-item {
+  padding: 8px 10px;
+  border-radius: 6px;
+  color: var(--muted);
+  text-decoration: none;
+  font-size: 13px;
+}
+.nav-item:hover { color: var(--text); }
+.nav-item--active { background: var(--bg); color: var(--accent); }
+.sidebar-foot { margin-top: auto; padding: 12px 16px; color: var(--muted); font-size: 11px; }
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 24px;
+  border-bottom: 1px solid var(--border);
+}
+.topbar-title { margin: 0; font-size: 18px; }
+.theme-toggle {
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 12px;
+  cursor: pointer;
+}
+.content { padding: 24px; }
+
+/* Заглушки разделов (заменят M24/M25) */
+.view-stub h2 { margin: 0 0 4px; font-size: 16px; }
+.view-stub-note { color: var(--muted); font-size: 13px; max-width: 560px; }
+
+/* Тосты (ToastHost.jsx; наполнение — виды M24/M25) */
+.toast-host {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 100;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--panel);
+  font-size: 13px;
+  max-width: 360px;
+}
+.toast--success { border-left-color: var(--ok); }
+.toast--error { border-left-color: var(--err); }
+.toast-close {
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 14px;
+  cursor: pointer;
+  padding: 0;
+}
+.toast-close:hover { color: var(--text); }

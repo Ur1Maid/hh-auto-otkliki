@@ -78,3 +78,24 @@
   все ниты косметические (муддл-комментарий поправлен; интервалы без teardown = идиома app.js:404;
   начальный live() — belt-and-suspenders поверх force-push tick(true); __hhState в проде принят
   by design). security-reviewer не требовался (renderer-only, секреты/сессии/PII/сеть не тронуты).
+- 2026-07-03 (M22.5) Каркас навигации собран (итерация подхватила недописанные прошлой сессией
+  router.js/AppShell.jsx/ToastHost.jsx и довела до конца): `router.js` — мини хеш-роутер на сигнале
+  (`ROUTES` = 7 разделов как единый источник для сайдбара и VIEWS-маппинга; пустой/мусорный хеш →
+  dashboard, прямой ввод не ломает окно; initRouter идемпотентен как initTheme/startDataLayer);
+  `components/AppShell.jsx` — сайдбар (`<a href="#/…">`, активный пункт подсвечен, футер со
+  статусом IPC-моста) + топбар (заголовок текущего раздела, тумблер темы ☾/☀);
+  `components/ToastHost.jsx` — рендер очереди state/toasts.js (замена alert(), наполнят M24/M25);
+  7 заглушек `views/{Dashboard,Accounts,Tasks,Live,History,Settings,Onboarding}.jsx` (каждая
+  называет свой наполняющий milestone — файловые границы волны 2 готовы); `main.jsx` — VIEWS-маппинг
+  route→вид внутри `<AppShell>` + ToastHost, `route` добавлен в __hhState; `skeleton.css` —
+  CSS-переменные dark (дефолт, палитра старой панели) / light через `[data-theme]` + разметка
+  каркаса/тостов (временно, заменит design-CSS в M26). Acceptance — headless-Chromium по собранному
+  dist со стабом window.api (Electron GUI из-под ралфа не стартует, урок M22.4; живой мост проверен
+  в M22.3): 21/21 PASS — 7 пунктов навигации, клик меняет хеш+вид+топбар, мусорный хеш → дефолт,
+  все 7 разделов рендерятся, тема dark→light переключается+пишется в localStorage+переживает
+  reload+light-палитра реально применяется к body, тост рендерится и закрывается крестиком,
+  live-пуш перерисовывает, 0 console-ошибок с мостом и без. Прогнано: `node --check router.js` ок,
+  `npm run ui:build` ок (24 модуля), `npm test` 1321/1321. code-reviewer (Opus) APPROVE WITH
+  NITS — нит «полу-гард typeof location» внесён (гард снят, модуль living-in-renderer); unused
+  `navigate`/kind-кламп в pushToast/дубль-фоллбек route — приняты как форвард-ниты на M24/M25.
+  security-reviewer не требовался (renderer-only, секреты/сессии/PII/сеть не тронуты).
