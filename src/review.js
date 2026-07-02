@@ -18,6 +18,7 @@ import {
 } from './config.js';
 import { dismissHarmlessPopups, launchBrowser } from './browser.js';
 import { resolveSlowMo } from './lib/slowMo.js';
+import { settlePage } from './lib/applyWait.js';
 import { ask } from './prompts.js';
 import { cleanGeneratedAnswer, parseJsonObject, stripLeadingGreeting } from './lib/text.js';
 import { extractRequirements } from './lib/vacancyExtract.js';
@@ -284,7 +285,9 @@ async function loadSearchPage(page, nextUrl) {
   await dismissHarmlessPopups(page);
   // Ждём появления карточек выдачи под таймаутом (капча/медленная выдача не вешают сбор).
   await page.waitForSelector('[data-qa="vacancy-serp__vacancy"]', { timeout: 15000 }).catch(() => {});
-  await page.waitForTimeout(900);
+  // Карточки уже дождались селектором выше — короткий добор рендера (плашки/лейблы) по сигналу
+  // networkidle под кэпом вместо слепого сна (M21.2).
+  await settlePage(page, 'searchCards');
 
   // Карточки выдачи: URL + флаг удалёнки + компания (M3.8) + текст плашки совпадения (M3.3).
   const cards = await page.$$eval('[data-qa="vacancy-serp__vacancy"]', (nodes) =>
@@ -1197,7 +1200,9 @@ async function openCoverLetterEditor(page) {
 
   if (clicked) {
     console.log('Открыл поле сопроводительного письма.');
-    await page.waitForTimeout(500);
+    // Открытие редактора — клиентский тоггл (без сети), поэтому ждём появления самого поля
+    // ввода (textarea) под кэпом, а не networkidle (который тут не даёт ожидания) (M21.2).
+    await settlePage(page, 'coverLetter', { selector: 'textarea' });
   }
 
   return clicked;
@@ -1691,7 +1696,8 @@ async function completeApplicationFlow(page, deepSeekContext, vacancy, { dryRun 
       return { status: 'clicked' };
     }
 
-    await page.waitForTimeout(1200);
+    // Ждём перерисовки следующего шага формы по сигналу под кэпом вместо слепого сна (M21.2).
+    await settlePage(page, 'applyStep');
   }
 
   if (await pageHasRequiredManualStep(page)) {
@@ -1722,7 +1728,9 @@ async function appendLog(entry, account = 'default') {
 async function reviewVacancy(page, url, index, total, { account = 'default', autoApply = false, dryRun = false, deepSeekContext, resumeUpgradeCollector, scoreCache = null, resumeHash = '', remoteFromCard = false, matchPercentFromCard = null, onPhase = () => {} } = {}) {
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await dismissHarmlessPopups(page);
-  await page.waitForTimeout(700);
+  // Идём дальше, как только появился заголовок вакансии (сигнал готовности контента), под
+  // кэпом вместо слепого сна — текст для скоринга ниже читается с собственным таймаутом (M21.2).
+  await settlePage(page, 'vacancyPage', { selector: 'h1' });
   // Фаза «оценивает»: панель «Сейчас» показывает скоринг i/total (M12.1).
   await onPhase(RUN_PHASES.SCORING);
 
@@ -1843,7 +1851,8 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
     console.log('Не смог нажать кнопку отклика: поверх страницы осталось модальное окно или перекрывающий слой.');
     return { status: 'manual_needed', title, scoredBy };
   }
-  await page.waitForTimeout(1200);
+  // Ждём форму/баннер лимита по сигналу под кэпом вместо слепого сна; детект лимита ниже (M21.2).
+  await settlePage(page, 'afterApply');
 
   // После клика: hh.ru может показать баннер дневного лимита вместо формы отклика.
   if (await pageLooksLimitReached(page)) {
