@@ -17,6 +17,8 @@ import {
   rootDir
 } from './config.js';
 import { dismissHarmlessPopups, launchBrowser } from './browser.js';
+import { resolveSlowMo } from './lib/slowMo.js';
+import { settlePage } from './lib/applyWait.js';
 import { ask } from './prompts.js';
 import { cleanGeneratedAnswer, parseJsonObject, stripLeadingGreeting } from './lib/text.js';
 import { extractRequirements } from './lib/vacancyExtract.js';
@@ -24,7 +26,8 @@ import { detectFieldKind, getMainQuestion, isSalaryContext } from './lib/fields.
 import { extractResumeKeywords, pickKnowledgeChunks } from './lib/knowledge.js';
 import { normalizeHhUrl, normalizeVacancyUrl } from './lib/urls.js';
 import { prioritizeRemoteFirst, looksRemoteInText } from './lib/vacancyPriority.js';
-import { parseMatchPercent, isConfidentMatchReject } from './lib/matchBadge.js';
+import { parseMatchPercent } from './lib/matchBadge.js';
+import { needsVacancyNavigation } from './lib/vacancyNavigation.js';
 import { dedupeReposts } from './lib/vacancyDedup.js';
 import { randomDelayMs } from './lib/pacing.js';
 import { looksLikeEmployerVoice, matchesAnyPattern, optionMatches } from './lib/answers.js';
@@ -283,7 +286,9 @@ async function loadSearchPage(page, nextUrl) {
   await dismissHarmlessPopups(page);
   // Ждём появления карточек выдачи под таймаутом (капча/медленная выдача не вешают сбор).
   await page.waitForSelector('[data-qa="vacancy-serp__vacancy"]', { timeout: 15000 }).catch(() => {});
-  await page.waitForTimeout(900);
+  // Карточки уже дождались селектором выше — короткий добор рендера (плашки/лейблы) по сигналу
+  // networkidle под кэпом вместо слепого сна (M21.2).
+  await settlePage(page, 'searchCards');
 
   // Карточки выдачи: URL + флаг удалёнки + компания (M3.8) + текст плашки совпадения (M3.3).
   const cards = await page.$$eval('[data-qa="vacancy-serp__vacancy"]', (nodes) =>
@@ -1196,7 +1201,9 @@ async function openCoverLetterEditor(page) {
 
   if (clicked) {
     console.log('Открыл поле сопроводительного письма.');
-    await page.waitForTimeout(500);
+    // Открытие редактора — клиентский тоггл (без сети), поэтому ждём появления самого поля
+    // ввода (textarea) под кэпом, а не networkidle (который тут не даёт ожидания) (M21.2).
+    await settlePage(page, 'coverLetter', { selector: 'textarea' });
   }
 
   return clicked;
@@ -1690,7 +1697,8 @@ async function completeApplicationFlow(page, deepSeekContext, vacancy, { dryRun 
       return { status: 'clicked' };
     }
 
-    await page.waitForTimeout(1200);
+    // Ждём перерисовки следующего шага формы по сигналу под кэпом вместо слепого сна (M21.2).
+    await settlePage(page, 'applyStep');
   }
 
   if (await pageHasRequiredManualStep(page)) {
@@ -1719,9 +1727,25 @@ async function appendLog(entry, account = 'default') {
 }
 
 async function reviewVacancy(page, url, index, total, { account = 'default', autoApply = false, dryRun = false, deepSeekContext, resumeUpgradeCollector, scoreCache = null, resumeHash = '', remoteFromCard = false, matchPercentFromCard = null, onPhase = () => {} } = {}) {
+  // M21.3: если карточка выдачи уже даёт уверенный low-match reject (M3.3), открывать
+  // страницу ради скоринга не нужно — исход известен из данных карточки (0 goto, 0 токенов).
+  // Инвариант M3.2 сохранён СТРУКТУРНО: отдельный ранний return → reject НИКОГДА не доходит
+  // до apply-пути (matchPercentFromCard не сравнивается с minScore). null-плашка →
+  // needsVacancyNavigation===true → навигируем как раньше (без сигнала не режем).
+  if (!needsVacancyNavigation({ matchPercent: matchPercentFromCard })) {
+    console.log(`[${account}] [${index}/${total}] Пропускаю без навигации: плашка совпадения ${matchPercentFromCard}% ниже порога уверенного reject — страницу не открываю (0 goto, 0 токенов).`);
+    return {
+      status: 'skipped',
+      relevance: { score: matchPercentFromCard, reason: `плашка hh.ru: подходит по навыкам на ${matchPercentFromCard}%` },
+      scoredBy: 'match-badge',
+    };
+  }
+
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await dismissHarmlessPopups(page);
-  await page.waitForTimeout(700);
+  // Идём дальше, как только появился заголовок вакансии (сигнал готовности контента), под
+  // кэпом вместо слепого сна — текст для скоринга ниже читается с собственным таймаутом (M21.2).
+  await settlePage(page, 'vacancyPage', { selector: 'h1' });
   // Фаза «оценивает»: панель «Сейчас» показывает скоринг i/total (M12.1).
   await onPhase(RUN_PHASES.SCORING);
 
@@ -1737,18 +1761,8 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
     return { status: 'already_applied', title };
   }
 
-  // M3.3: уверенный локальный reject по плашке hh.ru «Подходит по навыкам на N%».
-  // Только ОТКЛОНЯЕТ (score из плашки ниже порога) — НИКОГДА не пропускает к отклику,
-  // отдельный return гарантирует reject независимо от minScore (honesty/safety M3.2).
-  if (isConfidentMatchReject(matchPercentFromCard)) {
-    console.log(`Пропускаю: плашка совпадения ${matchPercentFromCard}% ниже порога уверенного reject — DeepSeek пропускаю (0 токенов).`);
-    return {
-      status: 'skipped',
-      title,
-      relevance: { score: matchPercentFromCard, reason: `плашка hh.ru: подходит по навыкам на ${matchPercentFromCard}%` },
-      scoredBy: 'match-badge',
-    };
-  }
+  // M3.3-reject по плашке совпадения теперь выполняется ДО навигации (needsVacancyNavigation,
+  // M21.3): confident low-match отсекается ещё в начале reviewVacancy без открытия страницы.
 
   const key = scoreCache ? cacheKey(url, resumeHash) : '';
   const cachedRelevance = key ? getCached(scoreCache, key) : null;
@@ -1842,7 +1856,8 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
     console.log('Не смог нажать кнопку отклика: поверх страницы осталось модальное окно или перекрывающий слой.');
     return { status: 'manual_needed', title, scoredBy };
   }
-  await page.waitForTimeout(1200);
+  // Ждём форму/баннер лимита по сигналу под кэпом вместо слепого сна; детект лимита ниже (M21.2).
+  await settlePage(page, 'afterApply');
 
   // После клика: hh.ru может показать баннер дневного лимита вместо формы отклика.
   if (await pageLooksLimitReached(page)) {
@@ -1951,7 +1966,13 @@ async function processAccount(account, args, sharedDeepSeekContext) {
   const resumeUpgradeCollector = args.upgradeResume ? createResumeUpgradeCollector(account) : null;
   const scoreCache = await loadCache(scoreCachePath);
   const resumeHash = hashResume(deepSeekContext.resume);
-  const { browser, page } = await launchBrowser({ account, useSavedSession: true });
+  // Фоновый apply-прогон человеку смотреть не нужно → сниженный slowMo ускоряет весь
+  // проход (M21.1). login/messages сохраняют дефолт 80. HH_SLOWMO переопределяет.
+  const { browser, page } = await launchBrowser({
+    account,
+    useSavedSession: true,
+    slowMo: resolveSlowMo({ mode: 'apply', env: process.env }),
+  });
   const summary = createRunSummary();
   // Снимок счётчиков текущего прогона для панели «Сейчас» (M17.3) — только числа, без PII.
   const runCounts = () => buildRunCounters({ summary: summary.snapshot(), tokens: runUsageCounter.liveSnapshot() });
