@@ -1,0 +1,288 @@
+// src/ui/src/components/primitives.jsx — примитивы дизайн-системы Cloud UI (M22.6).
+//
+// Потребляют классы `.cui-*` (компоненты дизайн-системы — территория M23 в design/components.css,
+// интеграция — M26); до интеграции минимальную отрисовку даёт skeleton.css. Цвета в JSX не
+// хардкодятся — только классы/токены; примитивы stateless, состояние держат вызывающие.
+
+/** Карточка-контейнер: опциональные заголовок/действия в шапке, контент в теле. */
+export function Card({ title, actions, children }) {
+  const hasHead = Boolean(title || actions);
+  return (
+    <section class="cui-card">
+      {hasHead && (
+        <header class="cui-card-head">
+          <h3 class="cui-card-title">{title}</h3>
+          <div class="cui-card-actions">{actions}</div>
+        </header>
+      )}
+      <div class="cui-card-body">{children}</div>
+    </section>
+  );
+}
+
+/** Плитка-показатель: крупное значение + подпись + опциональная подсказка. */
+export function StatCard({ label, value, hint }) {
+  return (
+    <div class="cui-stat">
+      <div class="cui-stat-value">{value}</div>
+      <div class="cui-stat-label">{label}</div>
+      {hint != null && hint !== '' && <div class="cui-stat-hint">{hint}</div>}
+    </div>
+  );
+}
+
+/** Кнопка; variant задаёт вызывающий (primary/ghost/danger по дизайн-плану). */
+export function Button({ variant = 'ghost', type = 'button', disabled, onClick, title, children }) {
+  return (
+    <button
+      type={type}
+      class={'cui-btn cui-btn--' + variant}
+      disabled={disabled}
+      onClick={onClick}
+      title={title}
+    >
+      {children}
+    </button>
+  );
+}
+
+/** Значок-статус; kind — success/warning/danger/info/neutral (токены дизайн-плана). */
+export function Badge({ kind = 'neutral', children }) {
+  return <span class={'cui-badge cui-badge--' + kind}>{children}</span>;
+}
+
+const DOT_STATES = new Set(['working', 'stalled', 'captcha', 'limit', 'logged_out', 'idle']);
+
+/** Индикатор-точка живости (панель Live); неизвестное/не-строковое состояние клампится в 'idle'. */
+export function StatusDot({ state = 'idle', label }) {
+  const safeState = typeof state === 'string' && DOT_STATES.has(state) ? state : 'idle';
+  return (
+    <span class="cui-dot-wrap">
+      <span class={'cui-dot cui-dot--' + safeState} aria-hidden="true" />
+      {label != null && label !== '' && <span class="cui-dot-label">{label}</span>}
+    </span>
+  );
+}
+
+/** Полоса прогресса 0..max; value/max клампятся в 0..100%. */
+export function ProgressBar({ value, max = 100 }) {
+  const safeMax = Number.isFinite(max) && max > 0 ? max : 0;
+  const ratio = safeMax > 0 && Number.isFinite(value) ? (value / safeMax) * 100 : 0;
+  const pct = Math.max(0, Math.min(100, ratio));
+  return (
+    <div class="cui-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct}>
+      <div class="cui-progress-bar" style={{ width: pct + '%' }} />
+    </div>
+  );
+}
+
+/** Таблица: columns — подписи столбцов, rows — массив массивов-ячеек. Пустые rows → «Нет данных». */
+export function Table({ columns = [], rows = [] }) {
+  return (
+    <table class="cui-table">
+      <thead>
+        <tr>
+          {columns.map((c, i) => (
+            <th key={i}>{c}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.length === 0 ? (
+          <tr>
+            <td colSpan={columns.length || 1} class="cui-table-empty">
+              Нет данных
+            </td>
+          </tr>
+        ) : (
+          rows.map((row, ri) => (
+            <tr key={ri}>
+              {row.map((cell, ci) => (
+                <td key={ci}>{cell}</td>
+              ))}
+            </tr>
+          ))
+        )}
+      </tbody>
+    </table>
+  );
+}
+
+/** Тост-уведомление; kind — info/success/error. Крестик рендерится только при onClose. */
+export function Toast({ kind = 'info', message, onClose }) {
+  return (
+    <div class={'cui-toast cui-toast--' + kind}>
+      <span class="cui-toast-message">{message}</span>
+      {onClose && (
+        <button type="button" class="cui-toast-close" onClick={onClose} title="Закрыть">
+          {'×'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Модальное окно поверх бэкдропа; open=false → ничего не рендерит. */
+export function Modal({ open, title, onClose, actions, children }) {
+  if (!open) return null;
+  return (
+    <div class="cui-modal-backdrop" onClick={onClose}>
+      <div class="cui-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+        <header class="cui-modal-head">
+          <h3 class="cui-modal-title">{title}</h3>
+          <button type="button" class="cui-modal-close" onClick={onClose} title="Закрыть">
+            {'×'}
+          </button>
+        </header>
+        <div class="cui-modal-body">{children}</div>
+        {actions && <div class="cui-modal-actions">{actions}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** Вкладки; items = [{id, title}], активная — active, выбор — onSelect(id). */
+export function Tabs({ items = [], active, onSelect }) {
+  return (
+    <div class="cui-tabs" role="tablist">
+      {items.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          role="tab"
+          aria-selected={item.id === active}
+          class={'cui-tab' + (item.id === active ? ' cui-tab--active' : '')}
+          onClick={() => onSelect && onSelect(item.id)}
+        >
+          {item.title}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Переключатель (чекбокс-свитч). */
+export function Toggle({ checked, onChange, label }) {
+  return (
+    <label class="cui-switch">
+      <input
+        type="checkbox"
+        class="cui-switch-input"
+        checked={!!checked}
+        onChange={(e) => onChange && onChange(e.currentTarget.checked)}
+      />
+      <span class="cui-switch-track" aria-hidden="true">
+        <span class="cui-switch-thumb" />
+      </span>
+      {label != null && label !== '' && <span class="cui-switch-label">{label}</span>}
+    </label>
+  );
+}
+
+/** Текстовое поле с опциональной подписью. */
+export function TextField({ label, value, onInput, placeholder, name }) {
+  return (
+    <label class="cui-field">
+      {label != null && label !== '' && <span class="cui-field-label">{label}</span>}
+      <input
+        type="text"
+        class="cui-field-input"
+        value={value}
+        placeholder={placeholder}
+        name={name}
+        onInput={(e) => onInput && onInput(e.currentTarget.value)}
+      />
+    </label>
+  );
+}
+
+/** Числовое поле; onInput отдаёт сырую строку — парсинг остаётся на вызывающем. */
+export function NumberField({ label, value, onInput, min, max, step, placeholder, name }) {
+  return (
+    <label class="cui-field">
+      {label != null && label !== '' && <span class="cui-field-label">{label}</span>}
+      <input
+        type="number"
+        class="cui-field-input"
+        value={value}
+        min={min}
+        max={max}
+        step={step}
+        placeholder={placeholder}
+        name={name}
+        onInput={(e) => onInput && onInput(e.currentTarget.value)}
+      />
+    </label>
+  );
+}
+
+/** Выпадающий список; options = [{value, label}]. */
+export function Select({ label, value, onChange, options = [], name }) {
+  return (
+    <label class="cui-field">
+      {label != null && label !== '' && <span class="cui-field-label">{label}</span>}
+      <select
+        class="cui-field-input"
+        value={value}
+        name={name}
+        onChange={(e) => onChange && onChange(e.currentTarget.value)}
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+/** Пустое состояние: иконка/заголовок/подсказка + опциональные действия-дети. */
+export function EmptyState({ icon, title, hint, children }) {
+  return (
+    <div class="cui-empty">
+      {icon != null && icon !== '' && (
+        <div class="cui-empty-icon" aria-hidden="true">
+          {icon}
+        </div>
+      )}
+      <div class="cui-empty-title">{title}</div>
+      {hint != null && hint !== '' && <div class="cui-empty-hint">{hint}</div>}
+      {children != null && <div class="cui-empty-actions">{children}</div>}
+    </div>
+  );
+}
+
+/** Плейсхолдер загрузки: lines полос (кламп 1..10), последняя короче для «неровности». */
+export function Skeleton({ lines = 3 }) {
+  const safeLines = Math.max(1, Math.min(10, Math.round(Number(lines)) || 1));
+  return (
+    <div class="cui-skeleton" aria-hidden="true">
+      {Array.from({ length: safeLines }).map((_, i) => (
+        <div key={i} class={'cui-skeleton-line' + (i === safeLines - 1 ? ' cui-skeleton-line--short' : '')} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Card-подобная обёртка под график; Chart.js НЕ импортируется (проводка — M24.3).
+ * onCanvas(el) отдаёт вызывающему сам <canvas> для последующей инициализации графика.
+ */
+export function ChartCard({ title, actions, height = 220, onCanvas, children }) {
+  const hasHead = Boolean(title || actions);
+  return (
+    <section class="cui-card cui-chart">
+      {hasHead && (
+        <header class="cui-card-head">
+          <h3 class="cui-card-title">{title}</h3>
+          <div class="cui-card-actions">{actions}</div>
+        </header>
+      )}
+      <div class="cui-chart-body" style={{ height: height + 'px' }}>
+        <canvas class="cui-chart-canvas" ref={(el) => onCanvas && onCanvas(el)} />
+      </div>
+      {children}
+    </section>
+  );
+}

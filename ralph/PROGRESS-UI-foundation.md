@@ -99,3 +99,26 @@
   NITS — нит «полу-гард typeof location» внесён (гард снят, модуль living-in-renderer); unused
   `navigate`/kind-кламп в pushToast/дубль-фоллбек route — приняты как форвард-ниты на M24/M25.
   security-reviewer не требовался (renderer-only, секреты/сессии/PII/сеть не тронуты).
+- 2026-07-03 (M22.6) Примитивы Cloud UI: новый `components/primitives.jsx` — 17 stateless
+  Preact-компонентов (Card, StatCard, Button, Badge, StatusDot, ProgressBar, Table, Toast, Modal,
+  Tabs, Toggle, TextField, NumberField, Select, EmptyState, Skeleton, ChartCard) на классах-каноне
+  M23.3 (`.cui-*`; расширения вне канона: `.cui-stat`, `.cui-chart` — зафиксировать при слиянии
+  с M23 в M26). Цвета в JSX не хардкодятся — только классы; инлайн-стили — геометрия (width%
+  прогресса, height графика). Защита от мусорных данных: StatusDot клампит неизвестный state в
+  'idle' (state приходит из live-данных), ProgressBar — 0..100 (NaN/max≤0 safe), Skeleton — 1..10
+  строк, Table с пустыми rows — «Нет данных». ChartCard — обёртка Card+canvas БЕЗ импорта Chart.js
+  (ref-колбэк onCanvas; проводка графиков — M24.3; devDeps остаются ровно 3: vite/preact/signals).
+  ToastHost переведён на примитив Toast (контейнер `.cui-toast-host`); 7 заглушек видов получили
+  компактные демо-блоки «Примитивы Cloud UI (M22.6)» — все 17 примитивов рендерятся, данные
+  статические/локальный useState, БЕЗ вызовов window.api (наполнение — M24/M25). skeleton.css:
+  +`--warn`/`--info` в обе темы, минимальные `.cui-*`-стили на существующих переменных (soft-фоны
+  badge через color-mix — target chrome140), старый блок `.toast*` удалён (мигрирован в
+  `.cui-toast*`). Прогнано: `npm run ui:build` ок (25 модулей), `npm test` 1321/1321, headless-
+  Chromium acceptance по собранному dist со стабом window.api (урок M22.4) — 28/28 PASS: примитивы
+  во всех 7 разделах, интерактив (модалка открывается/закрывается, тост пушится и закрывается
+  крестиком, табы переключаются, тумблер и поля ввода работают), ProgressBar 42%+aria-valuenow,
+  0 console-ошибок. code-reviewer (Opus) APPROVE WITH NITS: пустые CSS-правила (.cui-card-body/
+  .cui-toast-message) убраны; кламп kind/variant у Toast/Badge/Button — принят как форвард-нит
+  на проводку M24/M25 (variant задаёт программист, все вызовы валидны; у StatusDot кламп есть,
+  т.к. его вход — живые данные). security-reviewer не требовался (renderer-only, секреты/сессии/
+  PII/сеть не тронуты).
