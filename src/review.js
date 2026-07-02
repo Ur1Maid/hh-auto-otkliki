@@ -26,7 +26,8 @@ import { detectFieldKind, getMainQuestion, isSalaryContext } from './lib/fields.
 import { extractResumeKeywords, pickKnowledgeChunks } from './lib/knowledge.js';
 import { normalizeHhUrl, normalizeVacancyUrl } from './lib/urls.js';
 import { prioritizeRemoteFirst, looksRemoteInText } from './lib/vacancyPriority.js';
-import { parseMatchPercent, isConfidentMatchReject } from './lib/matchBadge.js';
+import { parseMatchPercent } from './lib/matchBadge.js';
+import { needsVacancyNavigation } from './lib/vacancyNavigation.js';
 import { dedupeReposts } from './lib/vacancyDedup.js';
 import { randomDelayMs } from './lib/pacing.js';
 import { looksLikeEmployerVoice, matchesAnyPattern, optionMatches } from './lib/answers.js';
@@ -1726,6 +1727,20 @@ async function appendLog(entry, account = 'default') {
 }
 
 async function reviewVacancy(page, url, index, total, { account = 'default', autoApply = false, dryRun = false, deepSeekContext, resumeUpgradeCollector, scoreCache = null, resumeHash = '', remoteFromCard = false, matchPercentFromCard = null, onPhase = () => {} } = {}) {
+  // M21.3: если карточка выдачи уже даёт уверенный low-match reject (M3.3), открывать
+  // страницу ради скоринга не нужно — исход известен из данных карточки (0 goto, 0 токенов).
+  // Инвариант M3.2 сохранён СТРУКТУРНО: отдельный ранний return → reject НИКОГДА не доходит
+  // до apply-пути (matchPercentFromCard не сравнивается с minScore). null-плашка →
+  // needsVacancyNavigation===true → навигируем как раньше (без сигнала не режем).
+  if (!needsVacancyNavigation({ matchPercent: matchPercentFromCard })) {
+    console.log(`[${account}] [${index}/${total}] Пропускаю без навигации: плашка совпадения ${matchPercentFromCard}% ниже порога уверенного reject — страницу не открываю (0 goto, 0 токенов).`);
+    return {
+      status: 'skipped',
+      relevance: { score: matchPercentFromCard, reason: `плашка hh.ru: подходит по навыкам на ${matchPercentFromCard}%` },
+      scoredBy: 'match-badge',
+    };
+  }
+
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await dismissHarmlessPopups(page);
   // Идём дальше, как только появился заголовок вакансии (сигнал готовности контента), под
@@ -1746,18 +1761,8 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
     return { status: 'already_applied', title };
   }
 
-  // M3.3: уверенный локальный reject по плашке hh.ru «Подходит по навыкам на N%».
-  // Только ОТКЛОНЯЕТ (score из плашки ниже порога) — НИКОГДА не пропускает к отклику,
-  // отдельный return гарантирует reject независимо от minScore (honesty/safety M3.2).
-  if (isConfidentMatchReject(matchPercentFromCard)) {
-    console.log(`Пропускаю: плашка совпадения ${matchPercentFromCard}% ниже порога уверенного reject — DeepSeek пропускаю (0 токенов).`);
-    return {
-      status: 'skipped',
-      title,
-      relevance: { score: matchPercentFromCard, reason: `плашка hh.ru: подходит по навыкам на ${matchPercentFromCard}%` },
-      scoredBy: 'match-badge',
-    };
-  }
+  // M3.3-reject по плашке совпадения теперь выполняется ДО навигации (needsVacancyNavigation,
+  // M21.3): confident low-match отсекается ещё в начале reviewVacancy без открытия страницы.
 
   const key = scoreCache ? cacheKey(url, resumeHash) : '';
   const cachedRelevance = key ? getCached(scoreCache, key) : null;
