@@ -375,3 +375,70 @@ submit-гард НЕ трогать (замеры только dry-run, 0 саб
 - [ ] (M21.2) `src/lib/applyWait.js`: заменить слепые `waitForTimeout` в навигации/скоринге (review.js:286,1199,1693,1724,1845) на ожидание состояния (`waitForLoadState`/`waitForSelector`) под КОРОТКИМ кэпом; чистые тайминг-политики (кэп по фазе) + тест. Resilient (.catch → прежняя ветка). НЕ убирать паузы submit-пути (пейсинг M13). — Acceptance: фикс-сны заменены ожиданием сигнала, суммарное время меньше, детект состояний («уже откликнулись»/manual/лимит) сохранён; `npm test` зелёный.
 - [ ] (M21.3) Убрать лишний ре-`goto` на страницу вакансии ради скоринга, если текст уже собран на выдаче: чистое `needsVacancyNavigation(collected)` + тест; проводка в reviewVacancy resilient. Полнота текста для скоринга/honesty сохранена (не обеднять данные гардрейлов). Поведенческое изменение apply-флоу → ревью-гейт (code+security). — Acceptance: меньше навигаций на вакансию, релевантность/скоринг не деградируют; `npm test` зелёный.
 - [ ] (M21.4) Замер до/после: время прогона (сбор + скоринг + N «откликов» в `--dry-run`) в `ralph/PROGRESS-M21.md`; вклад slowMo и снов. — Acceptance: зафиксировано снижение, 0 сабмитов (dry-run).
+
+**Блок M22–M26 — редизайн панели на дизайн-систему «Cloud UI» (полная переработка UX).**
+Заказ пользователя (2026-07-02): «расширение cloud design» = современная **визуальная** дизайн-система
+(не облачный бэкенд); полная переработка UX Electron-панели; разрешён шаг сборки + лёгкий фреймворк.
+Полный дизайн-план: `C:\Users\nikita\.claude\plans\cloud-design-precious-puppy.md`.
+Стек рендерера: **Vite + Preact + @preact/signals** (собранные статические файлы в `src/ui/dist/`).
+
+Работа разбита на **параллельные 🔀 SPLIT-ветки в две волны** (см. `ralph/BRANCHES.md`):
+- **Волна 1 (параллельно, стартуют сразу от `ralph/auto`):** M22 `ralph/ui-foundation` ‖ M23 `ralph/ui-design`.
+- **Волна 2 (параллельно, ПОСЛЕ слияния волны 1 в `ralph/auto`):** M24 `ralph/ui-parity` ‖ M25 `ralph/ui-newux`.
+- **M26** — интеграция design-CSS в приложение + полировка + сдача — последовательно на `ralph/auto` после волны 2.
+
+**Инварианты блока (проверяет orchestrator/security-reviewer):** рантайм-зависимости проекта НЕ растут
+(Playwright — единственная; всё новое — только `devDependencies`); IPC-контракт и `src/preload.cjs` по
+смыслу не меняются; CSP в проде остаётся строгим (`script-src 'self'`, офлайн `loadFile(dist)`);
+`contextIsolation/sandbox` сохранены; приватность метрик (только числа/статусы) не ослабляется;
+`npm test` (~860) зелёный на КАЖДОЙ задаче. UI на JSX тестами `node --test` не покрывается —
+acceptance UI-задач = сборка проходит + `npm run electron` открывает окно + ручная визуальная проверка
+(research-first, как для DOM-задач). Каждая ветка правит ТОЛЬКО свои файлы («Владеет» в BRANCHES.md).
+
+## M22 — UI: build-тулинг + каркас приложения 🔀 SPLIT→ralph/ui-foundation
+Волна 1. **Владеет:** `package.json` (ui-скрипты + devDeps), `vite.config.js`, `.gitignore`,
+`src/electron-main.js`, `src/ui/index.html`, `src/ui/src/{main.jsx,router.js,api.js}`,
+`src/ui/src/state/**`, `src/ui/src/components/**.jsx` (примитивы Preact + `AppShell`),
+`src/ui/src/views/**.jsx` (ЗАГЛУШКИ 7 разделов), `ralph/PROGRESS-UI-foundation.md`. **Не трогать:**
+`src/ui/src/design/*.css` (территория M23), `src/lib/**`, `src/review.js`, `src/messages.js`, бэкенд.
+Приложение на этой ветке собирается и запускается со СВОИМ минимальным `src/ui/src/skeleton.css`
+(без импорта design-CSS — интеграция в M26), чтобы ветка была самодостаточной.
+- [ ] (M22.1) `vite`, `preact`, `@preact/signals` в `devDependencies`; `vite.config.js` (`base:'./'`, `outDir: src/ui/dist`, target под Chromium Electron 43); скрипты `ui:dev`/`ui:build` в `package.json`; `.gitignore` += `src/ui/dist/`. — Acceptance: `npm.cmd install` ок, `npm test` зелёный, рантайм-`dependencies` не изменились (только Playwright).
+- [ ] (M22.2) `src/ui/index.html` → тонкий host (`<div id="app">` + module-script); `src/ui/src/main.jsx` рендерит пустой Preact-экран; `skeleton.css` — минимальная разметка. — Acceptance: `npm run ui:build` создаёт `dist/`.
+- [ ] (M22.3) `electron-main.js` грузит `dist/index.html` (прод, офлайн `loadFile`); dev-server под `HH_UI_DEV=1`; `contextIsolation/sandbox/CSP` сохранены. — Acceptance: `npm run electron` открывает окно с Preact-экраном офлайн, CSP строгий (Network пуст).
+- [ ] (M22.4) `api.js` (обёртка над `window.api.*`) + `state/` на сигналах (`metrics`,`live`,`accounts`,`tasks`,`toasts`,`theme`); подписка `onLiveUpdate`→сигнал `live`, периодический `metrics()`. — Acceptance: в DevTools сигналы наполняются из IPC, окно не падает без запущенных задач.
+- [ ] (M22.5) `AppShell` (сайдбар + топбар с тумблером темы) + мини хеш-роутер (`router.js`) + заглушки 7 разделов + `ToastHost`. — Acceptance: `npm run electron` — навигация по разделам, тема light/dark из `localStorage`.
+- [ ] (M22.6) Preact-примитивы, потребляющие CSS-классы Cloud UI (по классам, без хардкода цветов): `Card`,`StatCard`,`Button`,`Badge`,`StatusDot`,`ProgressBar`,`Table`,`Toast`,`Modal`,`Tabs`,`Toggle`,`TextField`,`NumberField`,`Select`,`EmptyState`,`Skeleton`,`ChartCard`. — Acceptance: примитивы рендерятся в заглушках, `ui:build` ок.
+
+## M23 — UI: дизайн-система Cloud UI (токены + CSS + песочница) 🔀 SPLIT→ralph/ui-design
+Волна 1 (параллельно M22). **Владеет:** `src/ui/src/design/{tokens.css,base.css,components.css}`,
+`src/ui/sandbox.html` (статическая демо-страница, открывается в браузере БЕЗ сборки),
+`ralph/PROGRESS-UI-design.md`. **Не трогать:** всё, чем владеет M22 (тулинг/JSX/electron/package.json).
+Полностью самодостаточна: ни Vite, ни Preact не нужны — только CSS + статический HTML.
+- [ ] (M23.1) `tokens.css` — CSS-переменные light/dark через `[data-theme]`: фоны/границы/текст/акцент/семантика(+`-soft`)/spacing/radius/тени/типографика/motion. — Acceptance: обе темы переключаются в `sandbox.html`.
+- [ ] (M23.2) `base.css` — reset + типографика на токенах. — Acceptance: базовые стили видны в песочнице.
+- [ ] (M23.3) `components.css` — классы всех примитивов (`.cui-card`, `.cui-btn--primary/ghost/danger`, `.cui-badge`, `.cui-dot--working/...`, `.cui-progress`, `.cui-table`, `.cui-toast`, `.cui-modal`, `.cui-tabs`, `.cui-switch`, `.cui-field`, `.cui-empty`, `.cui-skeleton` и т.д.). — Acceptance: без хардкода цветов (только `var(--...)`).
+- [ ] (M23.4) `sandbox.html` — статическая витрина ВСЕХ компонентов с тумблером темы. — Acceptance: открыть файл в браузере — все компоненты видны и корректны в light и dark.
+
+## M24 — UI: разделы-паритет (Управление/Сейчас/История) 🔀 SPLIT→ralph/ui-parity
+Волна 2 (создаётся ПОСЛЕ слияния M22+M23 в `ralph/auto`; параллельно M25). **Владеет:**
+`src/ui/src/views/{Tasks,Live,History}.jsx`, `ralph/PROGRESS-UI-parity.md`. **Не трогать:** виды
+newux (`Dashboard/Accounts/Settings/Onboarding`), примитивы, design-CSS. Логику брать 1:1 из
+существующего `src/ui/app.js` (эталон паритета).
+- [ ] (M24.1) **Управление**: независимый Старт/Стоп `apply/messages/resume/login` по аккаунту + поля `text/area/limit`; `alert()`→тосты (перенос `startTask/stopTask/loginDone`). — Acceptance: старт/стоп работает, ошибки — тостом.
+- [ ] (M24.2) **Сейчас**: per-(account,task) фаза/прогресс/liveness/счётчики/мини-донат на сигналах + `onLiveUpdate`. — Acceptance: `review:manual --limit 5` — блок тикает без утечки Chart-инстансов.
+- [ ] (M24.3) **История**: карточки-агрегаты + 6 графиков + алерты через `ChartCard`; графики строятся только для видимого раздела. — Acceptance: графики/алерты рисуются из `metrics()`, «Обновить» работает.
+
+## M25 — UI: новые разделы UX (Обзор/Аккаунты/Настройки/Онбординг) 🔀 SPLIT→ralph/ui-newux
+Волна 2 (параллельно M24). **Владеет:** `src/ui/src/views/{Dashboard,Accounts,Settings,Onboarding}.jsx`,
+`ralph/PROGRESS-UI-newux.md`. **Не трогать:** виды паритета (`Tasks/Live/History`), примитивы, design-CSS.
+- [ ] (M25.1) **Обзор**: hero-KPI (сегодня/всего, конверсия, ответы, ≈стоимость) + лента живой активности + сводка здоровья аккаунтов. — Acceptance: наполняется из `metrics()`+`live()`.
+- [ ] (M25.2) **Аккаунты**: карточка на аккаунт (статус сессии, KPI из `responses.byAccount`, быстрые Старт/Стоп/Войти). — Acceptance: отражает залогин/разлогин, запускает задачи.
+- [ ] (M25.3) **Настройки**: тумблер темы, «Стоп всех задач», автозапуск (дублируют трей); рабочие часы/пороги — read-only с пометкой «нужен новый IPC». — Acceptance: тема/стоп-всех/автозапуск работают из UI.
+- [ ] (M25.4) **Онбординг/Вход (wizard)**: при отсутствии аккаунтов/разлогине — гайд «Войти→hh.ru→Готово» поверх login-флоу + EmptyState. — Acceptance: мастер открывает окно логина hh.ru, «Готово» сохраняет сессию.
+
+## M26 — UI: интеграция + полировка + сдача (последовательно на `ralph/auto`)
+После слияния всех SPLIT-веток. Здесь встречаются файлы M22 (main.jsx) и M23 (design-CSS).
+- [ ] (M26.1) Интеграция: импорт `design/{tokens,base,components}.css` в `main.jsx`, удаление временного `skeleton.css`. — Acceptance: приложение полностью стилизовано Cloud UI, `ui:build` ок.
+- [ ] (M26.2) Полировка: микроанимации, скелетоны загрузки, пустые состояния, доступность (фокус/`aria`/контраст обеих тем), адаптив, клавиатурные шорткаты. — Acceptance: визуально плавно, навигация с клавиатуры.
+- [ ] (M26.3) Доки + чистка: обновить `CLAUDE.md`/`README.md` (build-шаг фронта, скрипты, статус dev-deps); удалить мёртвый `src/ui/app.js` + старый инлайн-CSS после подтверждённого паритета. — Acceptance: приложение полностью на Cloud UI, `npm test` зелёный, старого рендерера нет.

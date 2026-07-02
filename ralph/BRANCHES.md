@@ -51,3 +51,67 @@ git merge ralph/speed-apply      # затем npm.cmd test
 ```
 Ожидаемые конфликты минимальны: непересекающиеся source-файлы и разные секции ROADMAP сливаются сами.
 После каждого `merge` — `npm.cmd test` зелёный; затем влитую ветку можно удалить.
+
+---
+
+## Карта веток — редизайн панели «Cloud UI» (M22–M26)
+
+Полный дизайн-план: `C:\Users\nikita\.claude\plans\cloud-design-precious-puppy.md`. Работа разбита на
+две **волны**. Внутри волны ветки идут ПАРАЛЛЕЛЬНО (непересекающиеся файлы). Волна 2 стартует ПОСЛЕ
+слияния волны 1 в `ralph/auto` (виды импортируют примитивы и запускаются на собранном каркасе).
+
+### Волна 1 — параллельно, стартуют сразу от `ralph/auto`
+
+| Ветка | Майлстоун | Тема | Владеет файлами | Не трогать |
+|---|---|---|---|---|
+| `ralph/ui-foundation` | **M22** | Build-тулинг (Vite/Preact) + каркас приложения (AppShell/роутер/state/примитивы/заглушки видов) | `package.json`, `vite.config.js`, `.gitignore`, `src/electron-main.js`, `src/ui/index.html`, `src/ui/src/{main.jsx,router.js,api.js}`, `src/ui/src/state/**`, `src/ui/src/components/**.jsx`, `src/ui/src/views/**.jsx` (заглушки), `src/ui/src/skeleton.css`, `ralph/PROGRESS-UI-foundation.md` | `src/ui/src/design/*.css` (M23), `src/lib/**`, `src/review.js`, `src/messages.js`, весь бэкенд |
+| `ralph/ui-design` | **M23** | Дизайн-система Cloud UI: токены + CSS-классы примитивов + статическая витрина (без сборки) | `src/ui/src/design/{tokens.css,base.css,components.css}`, `src/ui/sandbox.html`, `ralph/PROGRESS-UI-design.md` | всё, чем владеет M22 (тулинг/JSX/electron/`package.json`) |
+
+Обе — от `ralph/auto`, конфликтов при слиянии нет: одна владеет `.jsx`/тулингом, другая — `.css`/витриной.
+
+### Волна 2 — параллельно, СОЗДАЮТСЯ после слияния волны 1 в `ralph/auto`
+
+| Ветка | Майлстоун | Тема | Владеет файлами | Не трогать |
+|---|---|---|---|---|
+| `ralph/ui-parity` | **M24** | Разделы-паритет: Управление / Сейчас / История (1:1 из `src/ui/app.js`) | `src/ui/src/views/{Tasks,Live,History}.jsx`, `ralph/PROGRESS-UI-parity.md` | виды newux, примитивы, design-CSS |
+| `ralph/ui-newux` | **M25** | Новые разделы: Обзор / Аккаунты / Настройки / Онбординг | `src/ui/src/views/{Dashboard,Accounts,Settings,Onboarding}.jsx`, `ralph/PROGRESS-UI-newux.md` | виды паритета, примитивы, design-CSS |
+
+`M26` (интеграция design-CSS + полировка + сдача) — НЕ ветка: делается последовательно на `ralph/auto`
+после слияния волны 2 (там впервые встречаются `main.jsx` из M22 и design-CSS из M23).
+
+### Как запускать (Ralph CLI)
+
+Волна 1 — два параллельных прогона (разные окна PowerShell):
+```powershell
+# M22 — каркас + тулинг
+powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1 -Branch ralph/ui-foundation -MaxIterations 12
+# M23 — дизайн-система (параллельно, другое окно)
+powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1 -Branch ralph/ui-design -MaxIterations 8
+```
+> Headless-Ralph требует, чтобы CLI `claude` был залогинен (`claude` → `/login`). Если в логе
+> `ralph/logs/iter-*.log` видно «Not logged in · Please run /login» — сначала войдите в CLI, потом
+> перезапустите прогон.
+
+Слияние волны 1 и создание волны 2:
+```powershell
+git checkout ralph/auto
+git merge ralph/ui-foundation   # затем npm.cmd test
+git merge ralph/ui-design       # затем npm.cmd test + npm.cmd run ui:build
+git branch ralph/ui-parity ralph/auto
+git branch ralph/ui-newux  ralph/auto
+```
+Волна 2 — два параллельных прогона:
+```powershell
+powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1 -Branch ralph/ui-parity -MaxIterations 8
+powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1 -Branch ralph/ui-newux  -MaxIterations 8
+```
+Финал:
+```powershell
+git checkout ralph/auto
+git merge ralph/ui-parity   # затем npm.cmd test
+git merge ralph/ui-newux    # затем npm.cmd test
+# далее M26 (интеграция + полировка + сдача) прямо на ralph/auto
+```
+
+`▶ ACTIVE` в `ralph/ROADMAP.md` стоит только на «своём» майлстоуне ветки (M22 на `ralph/ui-foundation`,
+M23 на `ralph/ui-design`); правила снижения конфликтов — те же, что для M20/M21 выше.
