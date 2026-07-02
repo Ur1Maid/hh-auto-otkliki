@@ -332,7 +332,7 @@ acceptance = чистый детектор на фикстуре + пометк�
 
 ---
 
-## M20 — Скорость: ответы на сообщения быстрее 🔀 SPLIT→ralph/speed-messages ▶ ACTIVE
+## M20 — Скорость: ответы на сообщения быстрее 🔀 SPLIT→ralph/speed-messages
 Боль (2026-07-02, от пользователя): проход по сообщениям идёт очень долго. EVIDENCE (research-first,
 messages.js): сбор тредов `collectThreadsScrolling` крутит до `maxRounds=80` раундов по `settleMs=700`
 мс (messages.js:132-182); `processUnread` после `goto /chat` спит фикс `waitForTimeout(2000)`
@@ -501,7 +501,7 @@ check→spawn в `taskRunner` (taskRunner.js:95–111).
 - [ ] (M30.1) `urls.js`: `typeof url !== 'string' → ''`; `new URL()` в try/catch → ''; расширить тест (null/undefined/число/битый URL → ''). — Acceptance: не бросает на любом входе; валидные URL нормализуются как раньше; `npm test` зелёный.
 - [ ] (M30.2) `text.js` `cleanGeneratedAnswer`: не-строка → ''; тест на null/undefined/число. — Acceptance: не бросает; фильтры на валидном тексте не изменены.
 
-## M31 — .claude: конфиг под текущий проект (правила/скиллы/инстинкты) 🔀 SPLIT→ralph/claude-config
+## M31 — .claude: конфиг под текущий проект (правила/скиллы/инстинкты) 🔀 SPLIT→ralph/claude-config ▶ ACTIVE
 Заказ (2026-07-02): подтянуть `.claude/**` под то, чем проект стал (Electron-панель, Vite/Preact UI,
 worktree/registry-воркфлоу) — сейчас там НЕТ ничего про фронтенд/Electron и про наш же worktree-флоу.
 Файлы `.claude/**` не трогает НИ ОДИН из M20–M30 → НЕЗАВИСИМА, стартует сразу от `ralph/auto`,
