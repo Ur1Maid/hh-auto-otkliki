@@ -111,7 +111,11 @@ $runFile = Join-Path $runsDir (($Branch -split '/')[-1] + ".json")
 $activeMs = ""
 $wtRoadmap = Join-Path $workDir "ralph\ROADMAP.md"
 if (Test-Path $wtRoadmap) {
-  $hit = Select-String -Path $wtRoadmap -Pattern '^##\s+(M\d+).*ACTIVE' | Select-Object -First 1
+  # Майлстоун ветки берём из заголовка «## Mxx … SPLIT->ralph/<branch>» (имя ветки — ASCII,
+  # надёжнее метки ▶ ACTIVE, которую первая итерация могла ещё не проставить). Фолбэк на ACTIVE.
+  $pat = '^##\s+(M\d+).*' + [regex]::Escape($Branch)
+  $hit = Select-String -Path $wtRoadmap -Pattern $pat | Select-Object -First 1
+  if (-not $hit) { $hit = Select-String -Path $wtRoadmap -Pattern '^##\s+(M\d+).*ACTIVE' | Select-Object -First 1 }
   if ($hit) { $activeMs = $hit.Matches[0].Groups[1].Value }
 }
 if (Test-Path $runFile) {
