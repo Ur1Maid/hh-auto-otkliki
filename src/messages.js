@@ -27,6 +27,13 @@ import { runIsolated } from './lib/isolate.js';
 import { randomDelayMs } from './lib/pacing.js';
 import { withTimeout } from './lib/withTimeout.js';
 import { detectCollectProblem, COLLECT_LOGGED_OUT } from './lib/collectState.js';
+import { nextScrollDecision } from './lib/threadScrollPlan.js';
+import {
+  isThreadContentReady,
+  CHAT_LAYOUT_READY_TIMEOUT_MS,
+  THREAD_OPEN_READY_TIMEOUT_MS,
+  THREAD_OPEN_POLL_MS,
+} from './lib/chatReady.js';
 
 /** Страница чата кандидата. Современный hh.ru рендерит chatik ИНЛАЙН здесь (не в iframe). */
 export const CHAT_URL = 'https://hh.ru/chat';
@@ -126,11 +133,12 @@ export async function enableOnlyUnreadFilter(frame) {
  *
  * @param {import('playwright').Frame | import('playwright').Page} frame
  * @param {import('playwright').Page} page
- * @param {{ maxRounds?: number, settleMs?: number }} [opts]
+ * @param {{ maxRounds?: number }} [opts] — maxRounds: лимит раундов скролла (дефолт 80).
+ *   Пауза между раундами теперь адаптивная (nextScrollDecision), а не фиксированная.
  * @returns {Promise<Array<{ chatId: string, href: string, unread: boolean, unreadCount: number }>>}
  */
 export async function collectThreadsScrolling(frame, page, opts = {}) {
-  const { maxRounds = 80, settleMs = 700 } = opts;
+  const { maxRounds = 80 } = opts;
 
   let acc = [];
   let stagnant = 0;
@@ -163,18 +171,23 @@ export async function collectThreadsScrolling(frame, page, opts = {}) {
       })
       .catch(() => false);
 
-    await page.waitForTimeout(settleMs).catch(() => {});
+    // Обновляем счётчик стагнации ДО расчёта плана: nextScrollDecision ждёт пост-инкремент
+    // stagnant (как прежнее `if (stagnant >= 2)` в этом же месте).
+    if (grew) stagnant = 0;
+    else stagnant += 1;
 
-    if (grew) {
-      stagnant = 0;
-    } else {
-      stagnant += 1;
-      if (!scrolled) break; // список полностью загружен / не скроллится — дальше нечего ждать
-      if (stagnant >= 2) break; // два подряд раунда без роста — считаем список исчерпанным
-    }
+    // Стоп-решение и адаптивная пауза вынесены в чистый план (threadScrollPlan.js): stop
+    // эквивалентен прежней эвристике, waitMs короче пока список растёт (было фикс 700мс).
+    const { stop, settleMs: waitMs } = nextScrollDecision({ grew, scrolled, stagnant, round, maxRounds });
+
+    await page.waitForTimeout(waitMs).catch(() => {});
+
+    if (stop) break;
   }
 
-  if (round >= maxRounds) {
+  // round+1>=maxRounds: цикл выходит через `if (stop) break` на последнем раунде (round=maxRounds-1),
+  // а не по условию for (round становился бы maxRounds) — сохраняем прежнее предупреждение об усечении.
+  if (round + 1 >= maxRounds) {
     console.log('[messages] Достигнут лимит прокрутки списка тредов (maxRounds) — список мог быть усечён');
   }
 
@@ -243,9 +256,11 @@ export async function processUnread(page, opts = {}) {
     // отвечать на треды, где работодатель написал последним, но тред уже «прочитан».
     // Идемпотентность держит decideReply (applicant-last → skip) + tracker.
     includeRead = false,
-    // Анти-бот-пейсинг: рандомная пауза после реально отправленного ответа (сек→мс).
-    minDelayMs = 2000,
-    maxDelayMs = 7000,
+    // Анти-бот-пейсинг: рандомная пауза после реально отправленного ответа (0.5–3 с).
+    // Ужато с 2000/7000 (M20.4) в один диапазон с откликами (M13, review.js:63-64) —
+    // быстрее и человекоподобнее; пауза только при sent===true (в dry-run пауз нет).
+    minDelayMs = 500,
+    maxDelayMs = 3000,
   } = opts;
 
   // Используем переданный трекер или создаём локальный для этой сессии.
@@ -254,7 +269,14 @@ export async function processUnread(page, opts = {}) {
   // 0. Переходим на страницу чата (chatik рендерится инлайн на hh.ru/chat).
   //    best-effort: ошибка навигации не бросается — getChatFrame вернёт null ниже.
   await page.goto(CHAT_URL, { waitUntil: 'domcontentloaded' }).catch(() => {});
-  await page.waitForTimeout(2000).catch(() => {});
+  // Ждём ГОТОВНОСТИ layout чата, а не слепой фикс-сон: продолжаем, как только он
+  // виден (обычно быстрее 2000мс). При таймауте — падаем в getChatFrame (вернёт
+  // null → штатная graceful-ветка «Чат не найден»/logged_out); логику не меняем.
+  await page
+    .locator(CHAT_SELECTORS.threadList.layout)
+    .first()
+    .waitFor({ state: 'visible', timeout: CHAT_LAYOUT_READY_TIMEOUT_MS })
+    .catch(() => {});
 
   // 1. Получаем frame чата (под таймаут-гардом — фрейм не должен висеть вечно, M16.4).
   const frame = await withTimeout(getChatFrame(page), GET_CHAT_FRAME_TIMEOUT_MS, null);
@@ -332,14 +354,23 @@ export async function processUnread(page, opts = {}) {
       .locator(`[data-qa="chatik-open-chat-${chatId}"]`)
       .click()
       .catch(() => {});
-    // Ждём прогрузки чата — consistent со стилем других DOM-ожиданий в проекте.
-    await page.waitForTimeout(800).catch(() => {});
 
     // Тред реально открыт и осматривается → засчитываем как processed (единообразно).
     processed++;
 
-    // c. Читаем сообщения открытого треда.
-    const messages = await readThread(frame);
+    // c. Читаем сообщения открытого треда с коротким поллингом ГОТОВНОСТИ вместо
+    //    слепого сна: как только readThread вернул непустой тред — продолжаем
+    //    (обычно быстрее прежних 800мс). В худшем случае ограничены кэпом
+    //    THREAD_OPEN_READY_TIMEOUT_MS. Счётчик итераций (без Date.now) —
+    //    для детерминизма. Всё в .catch — никогда не бросает; при пустом
+    //    результате по кэпу продолжаем с тем, что есть (decideReply отработает
+    //    как сегодня при неудачном чтении).
+    let messages = await readThread(frame);
+    const maxPolls = Math.ceil(THREAD_OPEN_READY_TIMEOUT_MS / THREAD_OPEN_POLL_MS);
+    for (let poll = 0; poll < maxPolls && !isThreadContentReady(messages); poll += 1) {
+      await page.waitForTimeout(THREAD_OPEN_POLL_MS).catch(() => {});
+      messages = await readThread(frame);
+    }
 
     // d. Политика ответа.
     const decision = decideReply(messages);
