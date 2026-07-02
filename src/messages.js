@@ -27,6 +27,7 @@ import { runIsolated } from './lib/isolate.js';
 import { randomDelayMs } from './lib/pacing.js';
 import { withTimeout } from './lib/withTimeout.js';
 import { detectCollectProblem, COLLECT_LOGGED_OUT } from './lib/collectState.js';
+import { nextScrollDecision } from './lib/threadScrollPlan.js';
 
 /** Страница чата кандидата. Современный hh.ru рендерит chatik ИНЛАЙН здесь (не в iframe). */
 export const CHAT_URL = 'https://hh.ru/chat';
@@ -126,11 +127,12 @@ export async function enableOnlyUnreadFilter(frame) {
  *
  * @param {import('playwright').Frame | import('playwright').Page} frame
  * @param {import('playwright').Page} page
- * @param {{ maxRounds?: number, settleMs?: number }} [opts]
+ * @param {{ maxRounds?: number }} [opts] — maxRounds: лимит раундов скролла (дефолт 80).
+ *   Пауза между раундами теперь адаптивная (nextScrollDecision), а не фиксированная.
  * @returns {Promise<Array<{ chatId: string, href: string, unread: boolean, unreadCount: number }>>}
  */
 export async function collectThreadsScrolling(frame, page, opts = {}) {
-  const { maxRounds = 80, settleMs = 700 } = opts;
+  const { maxRounds = 80 } = opts;
 
   let acc = [];
   let stagnant = 0;
@@ -163,18 +165,23 @@ export async function collectThreadsScrolling(frame, page, opts = {}) {
       })
       .catch(() => false);
 
-    await page.waitForTimeout(settleMs).catch(() => {});
+    // Обновляем счётчик стагнации ДО расчёта плана: nextScrollDecision ждёт пост-инкремент
+    // stagnant (как прежнее `if (stagnant >= 2)` в этом же месте).
+    if (grew) stagnant = 0;
+    else stagnant += 1;
 
-    if (grew) {
-      stagnant = 0;
-    } else {
-      stagnant += 1;
-      if (!scrolled) break; // список полностью загружен / не скроллится — дальше нечего ждать
-      if (stagnant >= 2) break; // два подряд раунда без роста — считаем список исчерпанным
-    }
+    // Стоп-решение и адаптивная пауза вынесены в чистый план (threadScrollPlan.js): stop
+    // эквивалентен прежней эвристике, waitMs короче пока список растёт (было фикс 700мс).
+    const { stop, settleMs: waitMs } = nextScrollDecision({ grew, scrolled, stagnant, round, maxRounds });
+
+    await page.waitForTimeout(waitMs).catch(() => {});
+
+    if (stop) break;
   }
 
-  if (round >= maxRounds) {
+  // round+1>=maxRounds: цикл выходит через `if (stop) break` на последнем раунде (round=maxRounds-1),
+  // а не по условию for (round становился бы maxRounds) — сохраняем прежнее предупреждение об усечении.
+  if (round + 1 >= maxRounds) {
     console.log('[messages] Достигнут лимит прокрутки списка тредов (maxRounds) — список мог быть усечён');
   }
 
