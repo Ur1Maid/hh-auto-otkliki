@@ -28,6 +28,12 @@ import { randomDelayMs } from './lib/pacing.js';
 import { withTimeout } from './lib/withTimeout.js';
 import { detectCollectProblem, COLLECT_LOGGED_OUT } from './lib/collectState.js';
 import { nextScrollDecision } from './lib/threadScrollPlan.js';
+import {
+  isThreadContentReady,
+  CHAT_LAYOUT_READY_TIMEOUT_MS,
+  THREAD_OPEN_READY_TIMEOUT_MS,
+  THREAD_OPEN_POLL_MS,
+} from './lib/chatReady.js';
 
 /** Страница чата кандидата. Современный hh.ru рендерит chatik ИНЛАЙН здесь (не в iframe). */
 export const CHAT_URL = 'https://hh.ru/chat';
@@ -263,7 +269,14 @@ export async function processUnread(page, opts = {}) {
   // 0. Переходим на страницу чата (chatik рендерится инлайн на hh.ru/chat).
   //    best-effort: ошибка навигации не бросается — getChatFrame вернёт null ниже.
   await page.goto(CHAT_URL, { waitUntil: 'domcontentloaded' }).catch(() => {});
-  await page.waitForTimeout(2000).catch(() => {});
+  // Ждём ГОТОВНОСТИ layout чата, а не слепой фикс-сон: продолжаем, как только он
+  // виден (обычно быстрее 2000мс). При таймауте — падаем в getChatFrame (вернёт
+  // null → штатная graceful-ветка «Чат не найден»/logged_out); логику не меняем.
+  await page
+    .locator(CHAT_SELECTORS.threadList.layout)
+    .first()
+    .waitFor({ state: 'visible', timeout: CHAT_LAYOUT_READY_TIMEOUT_MS })
+    .catch(() => {});
 
   // 1. Получаем frame чата (под таймаут-гардом — фрейм не должен висеть вечно, M16.4).
   const frame = await withTimeout(getChatFrame(page), GET_CHAT_FRAME_TIMEOUT_MS, null);
@@ -341,14 +354,23 @@ export async function processUnread(page, opts = {}) {
       .locator(`[data-qa="chatik-open-chat-${chatId}"]`)
       .click()
       .catch(() => {});
-    // Ждём прогрузки чата — consistent со стилем других DOM-ожиданий в проекте.
-    await page.waitForTimeout(800).catch(() => {});
 
     // Тред реально открыт и осматривается → засчитываем как processed (единообразно).
     processed++;
 
-    // c. Читаем сообщения открытого треда.
-    const messages = await readThread(frame);
+    // c. Читаем сообщения открытого треда с коротким поллингом ГОТОВНОСТИ вместо
+    //    слепого сна: как только readThread вернул непустой тред — продолжаем
+    //    (обычно быстрее прежних 800мс). В худшем случае ограничены кэпом
+    //    THREAD_OPEN_READY_TIMEOUT_MS. Счётчик итераций (без Date.now) —
+    //    для детерминизма. Всё в .catch — никогда не бросает; при пустом
+    //    результате по кэпу продолжаем с тем, что есть (decideReply отработает
+    //    как сегодня при неудачном чтении).
+    let messages = await readThread(frame);
+    const maxPolls = Math.ceil(THREAD_OPEN_READY_TIMEOUT_MS / THREAD_OPEN_POLL_MS);
+    for (let poll = 0; poll < maxPolls && !isThreadContentReady(messages); poll += 1) {
+      await page.waitForTimeout(THREAD_OPEN_POLL_MS).catch(() => {});
+      messages = await readThread(frame);
+    }
 
     // d. Политика ответа.
     const decision = decideReply(messages);
