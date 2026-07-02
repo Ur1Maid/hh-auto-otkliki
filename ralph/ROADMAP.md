@@ -332,7 +332,7 @@ acceptance = чистый детектор на фикстуре + пометк�
 
 ---
 
-## M20 — Скорость: ответы на сообщения быстрее 🔀 SPLIT→ralph/speed-messages ▶ ACTIVE
+## M20 — Скорость: ответы на сообщения быстрее 🔀 SPLIT→ralph/speed-messages
 Боль (2026-07-02, от пользователя): проход по сообщениям идёт очень долго. EVIDENCE (research-first,
 messages.js): сбор тредов `collectThreadsScrolling` крутит до `maxRounds=80` раундов по `settleMs=700`
 мс (messages.js:132-182); `processUnread` после `goto /chat` спит фикс `waitForTimeout(2000)`
@@ -489,7 +489,7 @@ check→spawn в `taskRunner` (taskRunner.js:95–111).
 - [ ] (M29.1) На выход приложения останавливать задачи: в `before-quit` (и при настоящем quit) вызвать `stopAllTasks()` перед завершением, дождаться best-effort остановки. — Acceptance: «Выйти» останавливает запущенные review/messages/daemon; нет осиротевших процессов; аудит-запись без секретов.
 - [ ] (M29.2) Закрыть гонку старта в `taskRunner`: синхронно резервировать слот `(account,task)` в Map ДО `spawn` (атомарная проверка-и-вставка), чтобы двойной `dash:start` не создавал дубль. — Acceptance: два быстрых `start` одного `(account,task)` → один процесс; тест реестра.
 
-## M30 — Хардненинг чистых хелперов (never-throw на плохом входе) 🔀 SPLIT→ralph/helper-hardening
+## M30 — Хардненинг чистых хелперов (never-throw на плохом входе) 🔀 SPLIT→ralph/helper-hardening ▶ ACTIVE
 Боль (ревью): часть хелперов бросает на не-строке, нарушая конвенцию «хелперы никогда не бросают на плохом
 входе» (зафиксирована в scoreCache.js:32). EVIDENCE: `urls.js` `normalizeHhUrl`/`normalizeVacancyUrl`
 вызывают `new URL()` без guard — бросают на null/undefined (сейчас лишь обёрнуто в try/catch у вызывающих);
