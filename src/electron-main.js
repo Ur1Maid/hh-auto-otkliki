@@ -1,9 +1,11 @@
 // src/electron-main.js — Electron-обёртка панели hh-auto-otkliki: единственный UI (M20).
 //
 // Что делает:
-//   - НЕ поднимает HTTP-сервер и не открывает порт: рендерер грузит локальный
-//     src/ui/index.html через loadFile, а данные/команды идут по IPC (contextIsolation +
-//     preload-мост src/preload.cjs, canal 'dash:*').
+//   - НЕ поднимает HTTP-сервер и не открывает порт: рендерер грузит собранный
+//     src/ui/dist/index.html через loadFile (офлайн; сборка — npm run ui:build), а
+//     данные/команды идут по IPC (contextIsolation + preload-мост src/preload.cjs, canal 'dash:*').
+//   - Разработка UI: HH_UI_DEV=1 грузит Vite dev-server (127.0.0.1:5173, поднимается отдельно
+//     через npm run ui:dev) вместо dist — строго loopback, прод-путь не затрагивает.
 //   - Собирает метрики/живой снимок напрямую в main-процессе (lib/dashboardData.js) и
 //     выполняет команды старт/стоп/логин через lib/dashboardActions.js поверх общего
 //     lib/taskRunner.js (тот же реестр задач, что был у HTTP-панели).
@@ -16,6 +18,7 @@
 // Нет открытого порта — управление доступно только из этого приложения.
 
 import { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain } from 'electron';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -36,6 +39,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 // Период опроса mtime файлов статуса/ресурсов для живого пуша «Сейчас» (было SSE, M13.3).
 const STREAM_POLL_MS = 400;
 
+// Dev-режим рендерера (M22.3): HH_UI_DEV=1 → окно грузит Vite dev-server (npm run ui:dev)
+// вместо собранного dist. Только loopback — как и весь остальной серфейс панели.
+const UI_DEV = process.env.HH_UI_DEV === '1';
+const UI_DEV_URL = 'http://127.0.0.1:5173/';
+
 // Свой реестр задач: одна задача данного типа на аккаунт, трекинг PID (M11.8).
 // Аудит-лог запусков/остановок (M11.9) — только task/account/live/pid, без ключа/PII.
 const runner = createTaskRunner({ log: (msg) => console.log(msg) });
@@ -48,7 +56,7 @@ let livePushTimer = null;
 // закрытие окна (→ скрыть в трей) от настоящего завершения приложения.
 let isQuitting = false;
 
-/** Создаёт главное окно и загружает в него локальный HTML панели (без сети). */
+/** Создаёт главное окно: прод — собранный dist офлайн; HH_UI_DEV=1 — Vite dev-server (loopback). */
 async function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -65,8 +73,23 @@ async function createWindow() {
   // UI, ей незачем куда-либо навигировать или открывать новые окна. Блокируем и то и другое,
   // чтобы внедрённый/CDN-скрипт не увёл окно на внешний origin.
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  mainWindow.webContents.on('will-navigate', (event) => event.preventDefault());
-  await mainWindow.loadFile(join(here, 'ui', 'index.html'));
+  // В dev-режиме разрешаем только перезагрузки внутри dev-server'а (HMR full-reload),
+  // всё остальное (и любую навигацию в проде) — блокируем.
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!(UI_DEV && url.startsWith(UI_DEV_URL))) event.preventDefault();
+  });
+  if (UI_DEV) {
+    // Понятная подсказка вместо сырого ERR_CONNECTION_REFUSED, если dev-server не поднят.
+    await mainWindow.loadURL(UI_DEV_URL).catch((err) => {
+      throw new Error(`Vite dev-server не отвечает на ${UI_DEV_URL} — запустите npm.cmd run ui:dev (${err.message})`);
+    });
+  } else {
+    const distIndex = join(here, 'ui', 'dist', 'index.html');
+    if (!existsSync(distIndex)) {
+      throw new Error('src/ui/dist/index.html не найден — соберите UI: npm.cmd run ui:build');
+    }
+    await mainWindow.loadFile(distIndex);
+  }
   // Закрытие окна → скрыть в трей (не завершать приложение).
   mainWindow.on('close', (event) => {
     if (!isQuitting) {

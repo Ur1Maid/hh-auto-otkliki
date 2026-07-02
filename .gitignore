@@ -27,6 +27,7 @@ coverage/
 ralph/logs/
 ralph/STOP
 ralph/runs/
+src/ui/dist/
 
 # Daemon control file (transient)
 DAEMON_STOP
