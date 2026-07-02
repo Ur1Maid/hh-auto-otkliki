@@ -442,3 +442,59 @@ newux (`Dashboard/Accounts/Settings/Onboarding`), примитивы, design-CSS
 - [ ] (M26.1) Интеграция: импорт `design/{tokens,base,components}.css` в `main.jsx`, удаление временного `skeleton.css`. — Acceptance: приложение полностью стилизовано Cloud UI, `ui:build` ок.
 - [ ] (M26.2) Полировка: микроанимации, скелетоны загрузки, пустые состояния, доступность (фокус/`aria`/контраст обеих тем), адаптив, клавиатурные шорткаты. — Acceptance: визуально плавно, навигация с клавиатуры.
 - [ ] (M26.3) Доки + чистка: обновить `CLAUDE.md`/`README.md` (build-шаг фронта, скрипты, статус dev-deps); удалить мёртвый `src/ui/app.js` + старый инлайн-CSS после подтверждённого паритета. — Acceptance: приложение полностью на Cloud UI, `npm test` зелёный, старого рендерера нет.
+
+## M27 — Устойчивость apply-прогона (не падать целиком) 🔀 SPLIT→ralph/apply-resilience
+Боль (2026-07-02, ревью текущей версии): единичные сбои роняют весь прогон или засоряют лог каскадом
+одинаковых ошибок. EVIDENCE (research-first): мульти-аккаунт `Promise.all(jobs)` без изоляции
+(review.js:2228) — падение одного аккаунта роняет остальные и итоговый `formatSummary` не выполнится;
+цикл вакансий не прерывается при закрытом браузере/контексте → десятки одинаковых
+`Target page … has been closed` (наблюдалось вживую: 99 ошибок за 4 с); `input.fill()`/`field.fill()`
+без `.catch()` (review.js:1300, 1633) — единственные незащищённые DOM-вызовы формы; индекс поля из
+модели без нижней границы (review.js:1621) — `-1` → `nth(-1)` пишет в последнее поле.
+**Ветка:** `ralph/apply-resilience` (от свежего `ralph/auto` ПОСЛЕ слияния волны «скорость» M20+M21 —
+иначе конфликт в `review.js`). **Владеет:** `src/review.js`, новые `src/lib/flowFatal.js`,
+`src/lib/fieldIndex.js` (+ их `test/*.test.mjs`), `ralph/PROGRESS-M27.md`. **Не трогать:** `src/messages.js`
+(+ его lib), `pacing.js`, `selectors.js`, `deepseek.js`.
+**Инвариант:** honesty-гарды и `--dry-run` submit-гард НЕ трогать; анти-бот пейсинг M13 сохранить;
+поведение УСПЕШНОГО прогона не менять — только устойчивость к сбоям. Каждая задача — тест, `npm test` зелёный.
+- [ ] (M27.1) Изолировать аккаунты в autoApply: `Promise.all(jobs)` → `Promise.allSettled` (или per-job `.catch`), чтобы падение одного аккаунта не роняло остальные и `formatSummary` всегда выполнялся; ошибку аккаунта логировать литералом. — Acceptance: смоделированное падение одного аккаунта не прерывает другие; `npm test` зелёный.
+- [ ] (M27.2) `src/lib/flowFatal.js`: чистый `isFlowFatal(error)` (распознаёт `Target page/context/browser has been closed`) + тест; в цикле вакансий при fatal — `break` с ОДНОЙ записью, а не каскад одинаковых. — Acceptance: закрытие браузера завершает прогон одной ошибкой, не N; тест предиката (never-throws).
+- [ ] (M27.3) Обернуть `input.fill()`/`field.fill()` (review.js:1300, 1633) в `.catch(() => {})` как остальные DOM-вызовы формы; отцепившийся input не роняет вакансию. — Acceptance: fill не выбрасывает наружу; детект/счётчики полей сохранены; `node --check` ок.
+- [ ] (M27.4) `src/lib/fieldIndex.js`: чистый `clampFieldIndex(index, count)` (отбрасывает `<0` и `≥count`, NaN) + тест; провести перед `textInputs.nth(index)`/`choiceInputs.nth(...)` (review.js:1621, 1629, 1650). — Acceptance: индекс из модели вне диапазона пропускается, а не пишет в чужое поле; тест на -1/999/NaN.
+
+## M28 — Быстрый скип уже-откликнутых (ранняя детекция + кэш) 🔀 SPLIT→ralph/apply-fastskip
+Боль: на повторных прогонах уже-откликнутые вакансии грузятся целиком (goto + 700 мс + полное чтение
+текста) ДО детекции — минуты впустую. EVIDENCE: `pageLooksApplied` проверяется после `getVacancyText`
+и `waitForTimeout(700)` (review.js:1722–1737); замер вживую — 53 уже-откликнутых × ~7.6 с ≈ 6.6 мин.
+**Ветка:** `ralph/apply-fastskip` (ПОСЛЕ M27 — та же территория `review.js`, последовательно, не параллельно
+с M27). **Владеет:** `src/review.js`, новый `src/lib/appliedCache.js` (+ `test`), `ralph/PROGRESS-M28.md`.
+**Не трогать:** то же, что M27.
+**Инвариант:** кэш только помечает «уже откликнулись» — НИКОГДА не пропускает к отклику; honesty/скоринг
+не трогать; `--dry-run` submit-гард не трогать.
+- [ ] (M28.1) Ранняя детекция: проверять `pageLooksApplied` сразу после `goto`+`dismissHarmlessPopups` (до `getVacancyText` и до фикс-паузы, где безопасно); при applied — ранний возврат без полного чтения текста. — Acceptance: уже-откликнутая обрабатывается заметно быстрее; детект «уже откликнулись» не деградирует; `npm test` зелёный.
+- [ ] (M28.2) `src/lib/appliedCache.js`: чистый модуль `load/markApplied/isApplied` (namespace по аккаунту+resumeHash, JSON в `data/`), never-throw, + тест (happy/guard). — Acceptance: чистый модуль + тест; секреты/PII не пишутся.
+- [ ] (M28.3) Провести кэш в `reviewVacancy`: при `isApplied(id)` — пропустить навигацию совсем; при обнаружении applied на странице — `markApplied(id)`. — Acceptance: повторный прогон не открывает уже-откликнутые; замер до/после в `PROGRESS-M28`.
+
+## M29 — Жизненный цикл задач в панели (не осиротить процессы) 🔀 SPLIT→ralph/panel-lifecycle
+Боль (ревью): выход из панели НЕ останавливает запущенные задачи → осиротевшие node-процессы, live-отклики
+продолжают идти без ведома пользователя; двойной старт может создать дубль. EVIDENCE: `app.on('before-quit')`
+чистит только таймер (electron-main.js:254–256), `stopAllTasks()` определён, но не вызывается; гонка
+check→spawn в `taskRunner` (taskRunner.js:95–111).
+**Ветка:** `ralph/panel-lifecycle` (НЕЗАВИСИМА — файлы не пересекаются с apply/UI, стартует сразу от `ralph/auto`).
+**Владеет:** `src/electron-main.js`, `src/lib/taskRunner.js` (+ `test`), `ralph/PROGRESS-M29.md`.
+**Не трогать:** `src/review.js`, `src/messages.js`, UI-виды/design-CSS/JSX (территория M22–M26).
+**Инвариант:** `contextIsolation`/`sandbox`/CSP НЕ ослаблять; аудит-лог стоп/старт без ключа/PII.
+- [ ] (M29.1) На выход приложения останавливать задачи: в `before-quit` (и при настоящем quit) вызвать `stopAllTasks()` перед завершением, дождаться best-effort остановки. — Acceptance: «Выйти» останавливает запущенные review/messages/daemon; нет осиротевших процессов; аудит-запись без секретов.
+- [ ] (M29.2) Закрыть гонку старта в `taskRunner`: синхронно резервировать слот `(account,task)` в Map ДО `spawn` (атомарная проверка-и-вставка), чтобы двойной `dash:start` не создавал дубль. — Acceptance: два быстрых `start` одного `(account,task)` → один процесс; тест реестра.
+
+## M30 — Хардненинг чистых хелперов (never-throw на плохом входе) 🔀 SPLIT→ralph/helper-hardening
+Боль (ревью): часть хелперов бросает на не-строке, нарушая конвенцию «хелперы никогда не бросают на плохом
+входе» (зафиксирована в scoreCache.js:32). EVIDENCE: `urls.js` `normalizeHhUrl`/`normalizeVacancyUrl`
+вызывают `new URL()` без guard — бросают на null/undefined (сейчас лишь обёрнуто в try/catch у вызывающих);
+`text.js` `cleanGeneratedAnswer` без type-guard (защищён контрактом deepseek, но хрупко).
+**Ветка:** `ralph/helper-hardening` (НЕЗАВИСИМА, стартует сразу от `ralph/auto`).
+**Владеет:** `src/lib/urls.js`, `src/lib/text.js` (+ их `test/*.test.mjs`), `ralph/PROGRESS-M30.md`.
+**Не трогать:** всё остальное.
+**Инвариант:** поведение на ВАЛИДНОМ входе не менять — только добавить never-throw для мусора.
+- [ ] (M30.1) `urls.js`: `typeof url !== 'string' → ''`; `new URL()` в try/catch → ''; расширить тест (null/undefined/число/битый URL → ''). — Acceptance: не бросает на любом входе; валидные URL нормализуются как раньше; `npm test` зелёный.
+- [ ] (M30.2) `text.js` `cleanGeneratedAnswer`: не-строка → ''; тест на null/undefined/число. — Acceptance: не бросает; фильтры на валидном тексте не изменены.
