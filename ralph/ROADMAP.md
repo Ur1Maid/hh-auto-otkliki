@@ -332,7 +332,7 @@ acceptance = чистый детектор на фикстуре + пометк�
 
 ---
 
-## M20 — Скорость: ответы на сообщения быстрее 🔀 SPLIT→ralph/speed-messages
+## M20 — Скорость: ответы на сообщения быстрее 🔀 SPLIT→ralph/speed-messages ▶ ACTIVE
 Боль (2026-07-02, от пользователя): проход по сообщениям идёт очень долго. EVIDENCE (research-first,
 messages.js): сбор тредов `collectThreadsScrolling` крутит до `maxRounds=80` раундов по `settleMs=700`
 мс (messages.js:132-182); `processUnread` после `goto /chat` спит фикс `waitForTimeout(2000)`
