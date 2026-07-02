@@ -20,3 +20,10 @@
 - 2026-07-03 — M31.1 DONE (разблокировано): интерактивная сессия (гейт не действует) выполнила
   `git mv ralph/staged-m31/frontend.md .claude/rules/frontend.md`. `ralph/staged-m31/` больше нет.
   Оставшиеся M31.2–M31.8 делаются той же интерактивной сессией дальше.
+- 2026-07-03 — M31.2–M31.8 DONE (интерактивная сессия, по коммиту на задачу): security.md+
+  security-reviewer.md — Electron-поверхность; testing.md — UI-acceptance без node --test; скиллы
+  merge-milestone / ralph-run / verify-ui; 3 инстинкта + Index в instincts/README.md;
+  .claude/settings.json — read-only allowlist (JSON провалидирован). Код/`npm test` не менялись
+  (инвариант M31 соблюдён: только `.claude/**` + ralph/PROGRESS/ROADMAP). **M31 ЗАВЕРШЁН** —
+  ветка готова к слиянию в ralph/auto (желательно до старта волны 2, чтобы frontend.md направлял
+  ревью M24/M25).
