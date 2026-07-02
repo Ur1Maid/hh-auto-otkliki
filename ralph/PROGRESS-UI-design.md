@@ -65,3 +65,24 @@
   фокуса инпутов при accent-рамке; `pre` в components.css — закрытие нита M23.2). security-reviewer
   не требовался (чистый CSS, без секретов/сети/PII). Имплементация — субагент implementer (Sonnet)
   по спеку оркестратора; sandbox.html не тронут — полная витрина = M23.4.
+- 2026-07-02 (M23.4) `src/ui/sandbox.html` — полная статическая витрина ВСЕХ компонентов. Подключён
+  components.css; h1 → «Cloud UI — песочница»; 6 токен-секций M23.1-M23.2 сохранены как были; +15
+  секций примитивов: Карточки (card+header/title, 3 StatCard, ChartCard с dashed-плейсхолдером 220px),
+  Кнопки (primary/ghost/danger/sm/icon ⚙✕ + disabled primary/ghost), Бейджи (все 6), Статус-точки
+  (все 6 с подписями), Прогресс (35%/80% инлайн-width — контракт потребителя), Таблица (композиция
+  badge+dot в ячейках), Вкладки (клик переносит is-active), Переключатель (unchecked/checked), Поля
+  (input+hint / select / --error / disabled), Пустое состояние, Скелетон (3 полосы в карточке), Тосты
+  (4 статических + живой демо-хост: кнопка добавляет toast--info в фиксированный .cui-toast-host,
+  авто-удаление 3с), Модалка (backdrop скрыт `hidden` + page-override `[hidden]{display:none}` —
+  класс задаёт display:flex; открытие/крестик/Отмена/Подтвердить/клик-по-подложке с гардом
+  `event.target===backdrop`), Код-блок (pre>code). Вторая IIFE в стиле первой (var/function, без
+  localStorage → file://-safe). Хардкод-цветов в новых стилях 0 (все var(--…)); демо-данные
+  вымышленные (ivan.petrov/maria.k/alex.dev — не PII). Прогнано: `npm test` 1321/0 зелёный;
+  headless-Chromium file:// — 18/18 programmatic-проверок (56 обязательных селекторов в DOM;
+  btn=accent/dot=success/input=bg-inset в ОБЕИХ темах; backdrop=--overlay; вкладки/модалка/живой
+  тост/тумблер темы работают; 0 JS-ошибок) + скриншоты dark/light/modal просмотрены. Ревью:
+  code-reviewer (Opus) APPROVE WITH NITS — оба нита информационные, приняты без правок (a11y
+  модалки role/Escape/focus-trap — демо-страница, реальная a11y = M26.2; toast--info только в живом
+  демо — намеренная асимметрия). security-reviewer не требовался (статический HTML, без
+  секретов/сети/PII). Имплементация — субагент implementer (Sonnet) по спеку оркестратора.
+  M23 ЗАКРЫТ ПОЛНОСТЬЮ (M23.1-M23.4 все [x]) — ветка ralph/ui-design готова к слиянию волны 1.
