@@ -56,3 +56,25 @@
   принято без действия), security-reviewer (Opus) PASS — 0 crit/high/med, 2 LOW dev-only
   accepted-risk (preload-мост на http-loopback в dev; HH_UI_DEV — env-переключатель, fail-closed
   без dev-server; опция `!app.isPackaged` — на будущее, не требуется).
+- 2026-07-02 (M22.4) Слой данных рендерера: `src/ui/src/api.js` — тонкая no-throw обёртка над
+  `window.api.*` (контракт preload.cjs 1:1; без моста read-вызовы → null, `onLiveUpdate` → no-op
+  отписка — страница жива и в обычном браузере); `state/data.js` — сигналы
+  `metrics/live/accounts/tasks` + `startDataLayer()` (идемпотентно): подписка `onLiveUpdate`→сигнал
+  `live` + начальный `live()`, метрики раз в 5 с (агрегация истории — дорогая/медленная),
+  accounts+tasks раз в 1 с (кадентность loadControl, M13.1), каждый вызов `.catch(()=>null)` —
+  сбой не роняет окно, сигнал держит прежнее значение; `state/theme.js` — сигнал dark/light,
+  `[data-theme]` на `<html>` (под токены M23), localStorage под try/catch; `state/toasts.js` —
+  очередь тостов с авто-ttl (ToastHost — M22.5). `main.jsx`: initTheme+startDataLayer, строка
+  статуса из сигналов, `globalThis.__hhState` — отладочный доступ из DevTools (acceptance;
+  renderer-local, только числа/статусы). ОСОБЕННОСТЬ СЕССИИ: Electron GUI из-под ралфа НЕ
+  стартует (Chromium замерзает сразу после allocator-init — job-object харнесса режет GUI-spawn;
+  `--no-sandbox` не помогает, `cmd start` → Access denied; `electron --version` работает) →
+  live-acceptance прогнан Playwright-Chromium headless по СОБРАННОМУ `dist/index.html` (file://,
+  `--allow-file-access-from-files` — выравнивание с Electron, который module-script под file://
+  разрешает, проверено M22.3) со стабом `window.api` точного контракта: 15/15 PASS — сигналы
+  наполняются, live-пуш перерисовывает UI, тема применяется, без моста/без задач 0 ошибок консоли;
+  реальный Electron+мост живьём верифицирован в M22.3 (CDP). Прогнано: `node --check` на 4 новых
+  .js ок, `npm run ui:build` ок, `npm test` 1321/1321. code-reviewer (Opus) APPROVE WITH NITS —
+  все ниты косметические (муддл-комментарий поправлен; интервалы без teardown = идиома app.js:404;
+  начальный live() — belt-and-suspenders поверх force-push tick(true); __hhState в проде принят
+  by design). security-reviewer не требовался (renderer-only, секреты/сессии/PII/сеть не тронуты).

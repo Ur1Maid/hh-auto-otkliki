@@ -1,0 +1,68 @@
+// src/ui/src/api.js — тонкая обёртка над window.api.* (IPC-мост из src/preload.cjs).
+//
+// Единственная точка доступа рендерера к main-процессу: views/state импортируют этот модуль,
+// а не трогают window.api напрямую. Если мост недоступен (страница открыта в обычном браузере
+// без preload), обёртки не бросают: read-вызовы отдают null, отписка — no-op. Ошибки самих
+// IPC-вызовов НЕ глотаются — их обрабатывает слой state (`.catch(() => null)`).
+
+function bridge() {
+  return typeof window !== 'undefined' && window.api ? window.api : null;
+}
+
+/** Есть ли IPC-мост (preload загружен). */
+export function hasBridge() {
+  return bridge() !== null;
+}
+
+/** Агрегированные метрики истории (числа/статусы, без PII). @returns {Promise<object|null>} */
+export function metrics() {
+  const b = bridge();
+  return b ? b.metrics() : Promise.resolve(null);
+}
+
+/** Живой снимок «Сейчас»: {accounts, resources, generatedAt}. @returns {Promise<object|null>} */
+export function live() {
+  const b = bridge();
+  return b ? b.live() : Promise.resolve(null);
+}
+
+/** Список аккаунтов: {accounts: string[]}. @returns {Promise<object|null>} */
+export function accounts() {
+  const b = bridge();
+  return b ? b.accounts() : Promise.resolve(null);
+}
+
+/** Запущенные задачи: {tasks: [{account, task, live, pid, ...}]}. @returns {Promise<object|null>} */
+export function tasks() {
+  const b = bridge();
+  return b ? b.tasks() : Promise.resolve(null);
+}
+
+/** Старт задачи (live ТОЛЬКО при payload.live === true — инвариант M11.9). */
+export function start(payload) {
+  const b = bridge();
+  return b ? b.start(payload) : Promise.resolve(null);
+}
+
+/** Стоп задачи (или всех задач аккаунта, если task не передан). */
+export function stop(payload) {
+  const b = bridge();
+  return b ? b.stop(payload) : Promise.resolve(null);
+}
+
+/** Завершение login-флоу: сохранить сессию аккаунта. */
+export function loginDone(payload) {
+  const b = bridge();
+  return b ? b.loginDone(payload) : Promise.resolve(null);
+}
+
+/**
+ * Подписка на IPC-пуш живого снимка (main сам следит за mtime status-файлов).
+ * @param {(data: object) => void} cb
+ * @returns {() => void} отписка (no-op без моста)
+ */
+export function onLiveUpdate(cb) {
+  const b = bridge();
+  if (b && typeof b.onLiveUpdate === 'function') return b.onLiveUpdate(cb);
+  return () => {};
+}
