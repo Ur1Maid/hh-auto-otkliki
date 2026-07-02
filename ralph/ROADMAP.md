@@ -480,7 +480,9 @@ newux (`Dashboard/Accounts/Settings/Onboarding`), примитивы, design-CSS
 продолжают идти без ведома пользователя; двойной старт может создать дубль. EVIDENCE: `app.on('before-quit')`
 чистит только таймер (electron-main.js:254–256), `stopAllTasks()` определён, но не вызывается; гонка
 check→spawn в `taskRunner` (taskRunner.js:95–111).
-**Ветка:** `ralph/panel-lifecycle` (НЕЗАВИСИМА — файлы не пересекаются с apply/UI, стартует сразу от `ralph/auto`).
+**Ветка:** `ralph/panel-lifecycle` (от `ralph/auto` ПОСЛЕ слияния волны 1 UI — `src/electron-main.js`
+владеет и M22 (M22.3 грузит `dist/index.html`), параллельно = конфликт; `taskRunner.js`-часть независима,
+но ветку проще двигать целиком после M22/M23).
 **Владеет:** `src/electron-main.js`, `src/lib/taskRunner.js` (+ `test`), `ralph/PROGRESS-M29.md`.
 **Не трогать:** `src/review.js`, `src/messages.js`, UI-виды/design-CSS/JSX (территория M22–M26).
 **Инвариант:** `contextIsolation`/`sandbox`/CSP НЕ ослаблять; аудит-лог стоп/старт без ключа/PII.
