@@ -126,11 +126,13 @@ if (Test-Path $runFile) {
     }
   } catch {}
 }
-[pscustomobject]@{
+$startRec = [pscustomobject]@{
   branch = $Branch; milestone = $activeMs; status = "running"
   startedUtc = ((Get-Date).ToUniversalTime().ToString("s") + "Z"); endedUtc = $null
   pid = $PID; worktree = $workDir; model = $Model; host = $env:COMPUTERNAME
-} | ConvertTo-Json | Set-Content -Encoding UTF8 $runFile
+}
+# UTF-8 БЕЗ BOM (PS 5.1 Set-Content -Encoding UTF8 добавляет BOM → ломает чтение node/jq).
+[System.IO.File]::WriteAllText($runFile, ($startRec | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "[ralph] Реестр: $Branch / $activeMs -> running ($runFile)" -ForegroundColor DarkGray
 
 $runOutcome = "max_iterations"
@@ -178,7 +180,7 @@ finally {
     $rec = Get-Content -Raw $runFile | ConvertFrom-Json
     $rec.status   = $runOutcome
     $rec.endedUtc = ((Get-Date).ToUniversalTime().ToString("s") + "Z")
-    $rec | ConvertTo-Json | Set-Content -Encoding UTF8 $runFile
+    [System.IO.File]::WriteAllText($runFile, ($rec | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
     Write-Host "[ralph] Реестр: $Branch -> $runOutcome" -ForegroundColor DarkGray
   } catch {}
 }
