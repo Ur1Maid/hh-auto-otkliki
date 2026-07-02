@@ -100,9 +100,41 @@ if ($Yolo) {
 
 $prompt = Get-Content -Raw $promptPath
 
+# --- Реестр активных прогонов (центральный, git-ignored) ---
+# Чтобы ВСЕГДА было видно, какая ветка/майлстоун сейчас гонится (иначе два прогона могут
+# дублировать задачу). $ralphDir = ralph/ ГЛАВНОГО клона (не worktree) → прогоны ВСЕХ worktree
+# сходятся в один каталог ralph/runs/. Детерминированный shell = 0 токенов модели. Параллельные
+# прогоны пишут РАЗНЫЕ файлы (по хвосту ветки) → без гонок. Смотреть: Get-Content ralph/runs/*.json.
+$runsDir = Join-Path $ralphDir "runs"
+New-Item -ItemType Directory -Force $runsDir | Out-Null
+$runFile = Join-Path $runsDir (($Branch -split '/')[-1] + ".json")
+$activeMs = ""
+$wtRoadmap = Join-Path $workDir "ralph\ROADMAP.md"
+if (Test-Path $wtRoadmap) {
+  $hit = Select-String -Path $wtRoadmap -Pattern '^##\s+(M\d+).*ACTIVE' | Select-Object -First 1
+  if ($hit) { $activeMs = $hit.Matches[0].Groups[1].Value }
+}
+if (Test-Path $runFile) {
+  try {
+    $prev = Get-Content -Raw $runFile | ConvertFrom-Json
+    if ($prev.status -eq "running") {
+      Write-Host "[ralph] ВНИМАНИЕ: '$Branch' уже помечен running (start $($prev.startedUtc), pid $($prev.pid), $($prev.worktree)). Возможен параллельный дубль — проверь ralph/runs/." -ForegroundColor Red
+    }
+  } catch {}
+}
+[pscustomobject]@{
+  branch = $Branch; milestone = $activeMs; status = "running"
+  startedUtc = ((Get-Date).ToUniversalTime().ToString("s") + "Z"); endedUtc = $null
+  pid = $PID; worktree = $workDir; model = $Model; host = $env:COMPUTERNAME
+} | ConvertTo-Json | Set-Content -Encoding UTF8 $runFile
+Write-Host "[ralph] Реестр: $Branch / $activeMs -> running ($runFile)" -ForegroundColor DarkGray
+
+$runOutcome = "max_iterations"
+try {
 for ($i = 1; $i -le $MaxIterations; $i++) {
   if (Test-Path $stopFile) {
     Write-Host "[ralph] Найден файл STOP — останавливаюсь." -ForegroundColor Yellow
+    $runOutcome = "stopped"
     break
   }
 
@@ -123,6 +155,7 @@ for ($i = 1; $i -le $MaxIterations; $i++) {
 
   if (Select-String -Path $log -Pattern "RALPH: ALL DONE" -Quiet) {
     Write-Host "[ralph] Бэклог пуст (RALPH: ALL DONE). Готово." -ForegroundColor Green
+    $runOutcome = "done"
     break
   }
 
@@ -133,6 +166,17 @@ for ($i = 1; $i -le $MaxIterations; $i++) {
   }
 
   Start-Sleep -Seconds 3
+}
+}
+finally {
+  # Отмечаем прогон завершённым в реестре — даже при ошибке/Ctrl-C, чтобы не остался «running».
+  try {
+    $rec = Get-Content -Raw $runFile | ConvertFrom-Json
+    $rec.status   = $runOutcome
+    $rec.endedUtc = ((Get-Date).ToUniversalTime().ToString("s") + "Z")
+    $rec | ConvertTo-Json | Set-Content -Encoding UTF8 $runFile
+    Write-Host "[ralph] Реестр: $Branch -> $runOutcome" -ForegroundColor DarkGray
+  } catch {}
 }
 
 Write-Host "[ralph] Цикл завершён. Логи: $logDir" -ForegroundColor Cyan

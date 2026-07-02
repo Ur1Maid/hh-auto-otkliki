@@ -26,6 +26,7 @@ coverage/
 .nyc_output/
 ralph/logs/
 ralph/STOP
+ralph/runs/
 
 # Daemon control file (transient)
 DAEMON_STOP

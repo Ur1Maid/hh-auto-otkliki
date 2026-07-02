@@ -115,3 +115,22 @@ git merge ralph/ui-newux    # затем npm.cmd test
 
 `▶ ACTIVE` в `ralph/ROADMAP.md` стоит только на «своём» майлстоуне ветки (M22 на `ralph/ui-foundation`,
 M23 на `ralph/ui-design`); правила снижения конфликтов — те же, что для M20/M21 выше.
+
+---
+
+## Что сейчас в работе — реестр прогонов `ralph/runs/`
+
+Чтобы не запустить второй прогон на уже занятой ветке (и вообще видеть, что гонится), `ralph.ps1`
+ведёт **центральный реестр** активных прогонов — по файлу на ветку в `ralph/runs/<хвост>.json`
+(git-ignored, в ГЛАВНОМ клоне; прогоны всех worktree сходятся сюда). Пишется детерминированным
+shell'ом при старте (`status:"running"`) и в `finally` при завершении (`done`/`stopped`/
+`max_iterations`) — 0 токенов модели. При старте на ветке, уже помеченной `running`, скрипт печатает
+предупреждение о возможном дубле.
+
+**ПЕРЕД тем как запускать/трогать ветку — проверь, что она не занята:**
+```powershell
+Get-Content ralph\runs\*.json           # что и когда гонится (branch/milestone/status/worktree/pid)
+git worktree list                        # какие рабочие деревья существуют
+```
+Поля: `branch, milestone, status, startedUtc, endedUtc, pid, worktree, model, host`. Запись `running`
+со свежим `startedUtc` = ветка занята, не лезь. `done`/`stopped` = свободна.
