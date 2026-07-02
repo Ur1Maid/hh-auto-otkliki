@@ -12,10 +12,17 @@ export async function launchBrowser({ account = 'default', storageStatePath = ge
     contextOptions.storageState = storageStatePath;
   }
 
-  const browser = await chromium.launch({
+  // По умолчанию — встроенный Chromium Playwright. На машинах, где он не запускается
+  // (напр. SxS-ошибка Windows), можно указать системный браузер через
+  // HH_BROWSER_CHANNEL (например 'chrome' или 'msedge') — Playwright запустит его.
+  const launchOptions = {
     headless: false,
     slowMo: 80
-  });
+  };
+  const channel = process.env.HH_BROWSER_CHANNEL?.trim();
+  if (channel) launchOptions.channel = channel;
+
+  const browser = await chromium.launch(launchOptions);
 
   // Если создание контекста/страницы упадёт после успешного launch (напр. битый
   // storageState), браузер уже запущен — закрываем его, чтобы процесс не осиротел
