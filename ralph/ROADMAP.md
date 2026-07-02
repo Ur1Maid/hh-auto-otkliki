@@ -395,7 +395,7 @@ submit-гард НЕ трогать (замеры только dry-run, 0 саб
 acceptance UI-задач = сборка проходит + `npm run electron` открывает окно + ручная визуальная проверка
 (research-first, как для DOM-задач). Каждая ветка правит ТОЛЬКО свои файлы («Владеет» в BRANCHES.md).
 
-## M22 — UI: build-тулинг + каркас приложения 🔀 SPLIT→ralph/ui-foundation
+## M22 — UI: build-тулинг + каркас приложения 🔀 SPLIT→ralph/ui-foundation ▶ ACTIVE
 Волна 1. **Владеет:** `package.json` (ui-скрипты + devDeps), `vite.config.js`, `.gitignore`,
 `src/electron-main.js`, `src/ui/index.html`, `src/ui/src/{main.jsx,router.js,api.js}`,
 `src/ui/src/state/**`, `src/ui/src/components/**.jsx` (примитивы Preact + `AppShell`),
