@@ -1,0 +1,13 @@
+/* Временный минимальный стиль каркаса (ветка M22, самодостаточная сборка).
+   НЕ дизайн-система: токены/компоненты Cloud UI живут в src/ui/src/design/* (территория M23)
+   и заменят этот файл при интеграции в M26. Палитра повторяет старую панель. */
+:root { color-scheme: light dark; }
+body {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  margin: 0;
+  padding: 24px;
+  background: #0f1115;
+  color: #e6e6e6;
+}
+.skeleton-screen h1 { font-size: 20px; margin: 0 0 4px; }
+.skeleton-note { color: #8a8f98; font-size: 13px; }

@@ -25,3 +25,15 @@
   импортируется. code-reviewer (Opus) APPROVE WITH NITS — единственный нит информационный:
   Vite 8 требует Node ^20.19||>=22.12 для шага сборки; `engines` оставлен `>=20` намеренно
   (рантайм-CLI честно работает на >=20, машина на v24).
+- 2026-07-02 (M22.2) Каркас приложения: `src/ui/index.html` переписан в тонкий host (`<div id="app">`
+  + `<script type="module" src="./src/main.jsx">`), CSP-мета сохранена byte-в-byte (строгий
+  `default-src 'none'; script-src 'self'`); новый `src/ui/src/main.jsx` (Preact `render` пустого
+  экрана в `#app`, импорт skeleton.css) + `src/ui/src/skeleton.css` (минимум, палитра старой панели;
+  НЕ design-CSS — тот придёт из M23 в M26). `src/ui/app.js`/`vendor/` не тронуты (эталон паритета
+  M24, удаление в M26.3), ссылки на них из host убраны. Прогнано: `npm run ui:build` ок —
+  `src/ui/dist/` создаётся, ассеты относительные `./assets/*` (file://-совместимо), CSP в
+  dist/index.html сохранён Vite верно; `npm test` 1321/1321 зелёных. code-reviewer (Opus) APPROVE
+  WITH NITS — нity форвардные для M22.3: Vite ставит `crossorigin` на module/link — при репоинте
+  Electron на dist проверить, что скрипт реально исполняется под `file://` + этим CSP (сборка ≠
+  загрузка). Electron до M22.3 транзиентно показывает host-заглушку (задумано роадмапом:
+  electron-main.js:69 всё ещё loadFile('src/ui/index.html')).
