@@ -17,6 +17,7 @@ import {
   rootDir
 } from './config.js';
 import { dismissHarmlessPopups, launchBrowser } from './browser.js';
+import { resolveSlowMo } from './lib/slowMo.js';
 import { ask } from './prompts.js';
 import { cleanGeneratedAnswer, parseJsonObject, stripLeadingGreeting } from './lib/text.js';
 import { extractRequirements } from './lib/vacancyExtract.js';
@@ -1951,7 +1952,13 @@ async function processAccount(account, args, sharedDeepSeekContext) {
   const resumeUpgradeCollector = args.upgradeResume ? createResumeUpgradeCollector(account) : null;
   const scoreCache = await loadCache(scoreCachePath);
   const resumeHash = hashResume(deepSeekContext.resume);
-  const { browser, page } = await launchBrowser({ account, useSavedSession: true });
+  // Фоновый apply-прогон человеку смотреть не нужно → сниженный slowMo ускоряет весь
+  // проход (M21.1). login/messages сохраняют дефолт 80. HH_SLOWMO переопределяет.
+  const { browser, page } = await launchBrowser({
+    account,
+    useSavedSession: true,
+    slowMo: resolveSlowMo({ mode: 'apply', env: process.env }),
+  });
   const summary = createRunSummary();
   // Снимок счётчиков текущего прогона для панели «Сейчас» (M17.3) — только числа, без PII.
   const runCounts = () => buildRunCounters({ summary: summary.snapshot(), tokens: runUsageCounter.liveSnapshot() });
