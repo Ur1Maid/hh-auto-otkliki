@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <title>Cloud UI — песочница</title>
+  <link rel="stylesheet" href="src/design/tokens.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg-base);
+      color: var(--fg);
+      font-family: var(--font-sans);
+      font-size: var(--fs-base);
+      line-height: var(--lh-normal);
+      transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+    }
+    .wrap {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: var(--sp-6) var(--sp-5);
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: var(--sp-4);
+      margin-bottom: var(--sp-6);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar h1 {
+      font-size: var(--fs-xl);
+      font-weight: var(--fw-semibold);
+      margin: 0;
+    }
+    #theme-toggle {
+      font-family: var(--font-sans);
+      font-size: var(--fs-sm);
+      font-weight: var(--fw-medium);
+      color: var(--accent-fg);
+      background: var(--accent);
+      border: none;
+      border-radius: var(--r-sm);
+      padding: var(--sp-2) var(--sp-4);
+      cursor: pointer;
+      transition: background var(--dur-fast) var(--ease);
+    }
+    #theme-toggle:hover { background: var(--accent-hover); }
+    section { margin-bottom: var(--sp-7); }
+    section h2 {
+      font-size: var(--fs-md);
+      font-weight: var(--fw-semibold);
+      color: var(--fg-muted);
+      margin: 0 0 var(--sp-4);
+    }
+    .row { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
+    .swatch {
+      width: 160px;
+      height: 90px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      display: flex;
+      align-items: flex-end;
+      padding: var(--sp-2);
+      font-size: var(--fs-sm);
+      color: var(--fg-muted);
+    }
+    .swatch.base { background: var(--bg-base); }
+    .swatch.surface { background: var(--bg-surface); box-shadow: var(--shadow-2); }
+    .swatch.elevated { background: var(--bg-elevated); border-color: var(--border-strong); }
+    .swatch.inset { background: var(--bg-inset); }
+    .text-line + .text-line { margin-top: var(--sp-2); }
+    .text-lg { font-size: var(--fs-lg); color: var(--fg); }
+    .text-base { font-size: var(--fs-base); color: var(--fg-muted); }
+    .text-sm { font-size: var(--fs-sm); color: var(--fg-subtle); }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      border-radius: var(--r-full);
+      padding: var(--sp-1) var(--sp-4);
+      font-size: var(--fs-sm);
+      font-weight: var(--fw-medium);
+      margin-right: var(--sp-3);
+    }
+    .chip.solid { background: var(--accent); color: var(--accent-fg); }
+    .chip.soft { background: var(--accent-soft); color: var(--accent); }
+    .hero {
+      margin-top: var(--sp-4);
+      height: 64px;
+      border-radius: var(--r-lg);
+      background: var(--accent-gradient);
+    }
+    .pill {
+      display: inline-flex;
+      border-radius: var(--r-full);
+      padding: var(--sp-1) var(--sp-4);
+      font-size: var(--fs-sm);
+      font-weight: var(--fw-medium);
+      margin: 0 var(--sp-3) var(--sp-2) 0;
+      border: 1px solid;
+    }
+    .pill.success { background: var(--success-soft); color: var(--success); border-color: var(--success); }
+    .pill.warning { background: var(--warning-soft); color: var(--warning); border-color: var(--warning); }
+    .pill.danger { background: var(--danger-soft); color: var(--danger); border-color: var(--danger); }
+    .pill.info { background: var(--info-soft); color: var(--info); border-color: var(--info); }
+    .pill.neutral { background: var(--neutral-soft); color: var(--neutral); border-color: var(--neutral); }
+    .box {
+      width: 100px;
+      height: 64px;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--fg-muted);
+      font-size: var(--fs-sm);
+    }
+    .box.r-sm { border-radius: var(--r-sm); }
+    .box.r-md { border-radius: var(--r-md); }
+    .box.r-lg { border-radius: var(--r-lg); }
+    .box.s1 { box-shadow: var(--shadow-1); }
+    .box.s2 { box-shadow: var(--shadow-2); }
+    .box.s3 { box-shadow: var(--shadow-3); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <h1>Cloud UI — песочница токенов</h1>
+      <button id="theme-toggle" type="button">Тема: тёмная</button>
+    </div>
+
+    <section>
+      <h2>Поверхности</h2>
+      <div class="row">
+        <div class="swatch base">bg-base</div>
+        <div class="swatch surface">bg-surface (shadow-2)</div>
+        <div class="swatch elevated">bg-elevated (border-strong)</div>
+        <div class="swatch inset">bg-inset</div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Текст</h2>
+      <div class="text-line text-lg">Основной текст — fg, fs-lg</div>
+      <div class="text-line text-base">Приглушённый текст — fg-muted, fs-base</div>
+      <div class="text-line text-sm">Едва заметный текст — fg-subtle, fs-sm</div>
+    </section>
+
+    <section>
+      <h2>Акцент</h2>
+      <span class="chip solid">Сплошной чип</span>
+      <span class="chip soft">Мягкий чип</span>
+      <div class="hero"></div>
+    </section>
+
+    <section>
+      <h2>Семантика</h2>
+      <span class="pill success">Успех</span>
+      <span class="pill warning">Внимание</span>
+      <span class="pill danger">Ошибка</span>
+      <span class="pill info">Инфо</span>
+      <span class="pill neutral">Нейтрально</span>
+    </section>
+
+    <section>
+      <h2>Радиусы и тени</h2>
+      <div class="row">
+        <div class="box r-sm">r-sm</div>
+        <div class="box r-md">r-md</div>
+        <div class="box r-lg">r-lg</div>
+        <div class="box r-md s1">shadow-1</div>
+        <div class="box r-md s2">shadow-2</div>
+        <div class="box r-md s3">shadow-3</div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var btn = document.getElementById('theme-toggle');
+      var STORAGE_KEY = 'cui-sandbox-theme';
+
+      function label(theme) {
+        return 'Тема: ' + (theme === 'light' ? 'светлая' : 'тёмная');
+      }
+
+      function applyTheme(theme) {
+        root.dataset.theme = theme;
+        btn.textContent = label(theme);
+      }
+
+      // file://-origin может запрещать localStorage — песочница должна работать и без него
+      function safeGet(key) {
+        try { return localStorage.getItem(key); } catch (e) { return null; }
+      }
+      function safeSet(key, value) {
+        try { localStorage.setItem(key, value); } catch (e) { /* без сохранения */ }
+      }
+
+      var saved = safeGet(STORAGE_KEY);
+      applyTheme(saved === 'light' ? 'light' : 'dark');
+
+      btn.addEventListener('click', function () {
+        var next = root.dataset.theme === 'light' ? 'dark' : 'light';
+        applyTheme(next);
+        safeSet(STORAGE_KEY, next);
+      });
+    })();
+  </script>
+</body>
+</html>
