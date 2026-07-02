@@ -111,7 +111,11 @@ $runFile = Join-Path $runsDir (($Branch -split '/')[-1] + ".json")
 $activeMs = ""
 $wtRoadmap = Join-Path $workDir "ralph\ROADMAP.md"
 if (Test-Path $wtRoadmap) {
-  $hit = Select-String -Path $wtRoadmap -Pattern '^##\s+(M\d+).*ACTIVE' | Select-Object -First 1
+  # Майлстоун ветки берём из заголовка «## Mxx … SPLIT->ralph/<branch>» (имя ветки — ASCII,
+  # надёжнее метки ▶ ACTIVE, которую первая итерация могла ещё не проставить). Фолбэк на ACTIVE.
+  $pat = '^##\s+(M\d+).*' + [regex]::Escape($Branch)
+  $hit = Select-String -Path $wtRoadmap -Pattern $pat | Select-Object -First 1
+  if (-not $hit) { $hit = Select-String -Path $wtRoadmap -Pattern '^##\s+(M\d+).*ACTIVE' | Select-Object -First 1 }
   if ($hit) { $activeMs = $hit.Matches[0].Groups[1].Value }
 }
 if (Test-Path $runFile) {
@@ -122,11 +126,13 @@ if (Test-Path $runFile) {
     }
   } catch {}
 }
-[pscustomobject]@{
+$startRec = [pscustomobject]@{
   branch = $Branch; milestone = $activeMs; status = "running"
   startedUtc = ((Get-Date).ToUniversalTime().ToString("s") + "Z"); endedUtc = $null
   pid = $PID; worktree = $workDir; model = $Model; host = $env:COMPUTERNAME
-} | ConvertTo-Json | Set-Content -Encoding UTF8 $runFile
+}
+# UTF-8 БЕЗ BOM (PS 5.1 Set-Content -Encoding UTF8 добавляет BOM → ломает чтение node/jq).
+[System.IO.File]::WriteAllText($runFile, ($startRec | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "[ralph] Реестр: $Branch / $activeMs -> running ($runFile)" -ForegroundColor DarkGray
 
 $runOutcome = "max_iterations"
@@ -149,7 +155,7 @@ for ($i = 1; $i -le $MaxIterations; $i++) {
   # время вызова переводим EAP в Continue и возвращаем обратно после.
   $prevEAP = $ErrorActionPreference
   $ErrorActionPreference = "Continue"
-  $null | & claude -p $prompt --model $Model --max-turns 80 @permArgs 2>&1 |
+  $null | & claude -p $prompt --model $Model --max-turns 40 @permArgs 2>&1 |
     Tee-Object -FilePath $log
   $ErrorActionPreference = $prevEAP
 
@@ -174,7 +180,7 @@ finally {
     $rec = Get-Content -Raw $runFile | ConvertFrom-Json
     $rec.status   = $runOutcome
     $rec.endedUtc = ((Get-Date).ToUniversalTime().ToString("s") + "Z")
-    $rec | ConvertTo-Json | Set-Content -Encoding UTF8 $runFile
+    [System.IO.File]::WriteAllText($runFile, ($rec | ConvertTo-Json), (New-Object System.Text.UTF8Encoding($false)))
     Write-Host "[ralph] Реестр: $Branch -> $runOutcome" -ForegroundColor DarkGray
   } catch {}
 }
