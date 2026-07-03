@@ -59,6 +59,13 @@ export function getAccountLogPath(account = 'default') {
     : path.join(logsDir, `responses-${normalized}.jsonl`);
 }
 
+export function getMessagesLogPath(account = 'default') {
+  const normalized = normalizeAccountName(account);
+  return normalized === 'default'
+    ? path.join(logsDir, 'messages-log.jsonl')
+    : path.join(logsDir, `messages-${normalized}.jsonl`);
+}
+
 export function getAccountConfigDir(account = 'default') {
   return path.join(accountsConfigDir, normalizeAccountName(account));
 }

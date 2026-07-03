@@ -11,25 +11,30 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
+  /*
+   * Стиль TURA (редизайн 2026-07-04, скилл tmp-minimalist-style): монохром,
+   * внешний холст СВЕТЛЕЕ почти-чёрных «парящих» карточек, форму задаёт тень.
+   */
+
   /* Фон и поверхности */
-  --bg-base: #0f1115;
-  --bg-surface: #171a21;
-  --bg-elevated: #1e232d;
-  --bg-inset: #0b0d11;
-  --border: #2a2f3a;
-  --border-strong: #3d4453;
+  --bg-base: #33363c;      /* графитовый холст — светлее карточек (ключевой приём) */
+  --bg-surface: #16181c;   /* почти чёрная карточка */
+  --bg-elevated: #1d2025;
+  --bg-inset: #101216;
+  --border: #262931;
+  --border-strong: #3a3f48;
 
   /* Текст */
-  --fg: #e8eaf0;
-  --fg-muted: #a7adbb;
-  --fg-subtle: #828a9b; /* ≥4.5:1 на surface/elevated (WCAG AA, M26.2) */
+  --fg: #eceef2;
+  --fg-muted: #a9aeb9;
+  --fg-subtle: #858c99; /* ≥4.5:1 на surface/elevated (WCAG AA, M26.2) */
 
-  /* Акцент */
-  --accent: #4da3ff;
-  --accent-hover: #6fb5ff;
-  --accent-soft: rgba(77, 163, 255, 0.14); /* чуть плотнее 12%-семантики: акценту нужен вес на тёмном */
-  --accent-fg: #0b0d11;
-  --accent-gradient: linear-gradient(135deg, #4da3ff 0%, #7bc4ff 100%);
+  /* Акцент — монохром: белая плита/линия вместо синего */
+  --accent: #eceef2;
+  --accent-hover: #ffffff;
+  --accent-soft: rgba(236, 238, 242, 0.12);
+  --accent-fg: #101216;
+  --accent-gradient: linear-gradient(135deg, #d7dae0 0%, #ffffff 100%);
 
   /* Семантика */
   --success: #7bd88f;
@@ -43,13 +48,13 @@
   --neutral: #8a8f98;
   --neutral-soft: rgba(138, 143, 152, 0.12);
 
-  /* Тени */
-  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-2: 0 4px 12px rgba(0, 0, 0, 0.35);
-  --shadow-3: 0 12px 32px rgba(0, 0, 0, 0.45);
+  /* Тени — крупные и мягкие: на светлом холсте именно тень «поднимает» карточку */
+  --shadow-1: 0 2px 8px rgba(0, 0, 0, 0.28);
+  --shadow-2: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --shadow-3: 0 24px 60px rgba(0, 0, 0, 0.45);
 
   /* Оверлей */
-  --overlay: rgba(15, 17, 21, 0.65); /* фон под модалкой */
+  --overlay: rgba(10, 11, 13, 0.65); /* фон под модалкой */
 
   /* Шкалы: отступы, радиусы */
   --sp-1: 4px;
@@ -60,9 +65,10 @@
   --sp-6: 32px;
   --sp-7: 48px;
 
-  --r-sm: 8px;
-  --r-md: 12px;
-  --r-lg: 16px;
+  /* Радиусы малые — почти прямые углы (TURA) */
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
   --r-full: 999px;
 
   /* Типографика */
@@ -74,13 +80,16 @@
   --fs-md: 15px;
   --fs-lg: 18px;
   --fs-xl: 22px;
-  --fs-2xl: 28px;
+  --fs-2xl: 30px;
   --lh-tight: 1.25;
   --lh-normal: 1.5;
   --fw-normal: 400;
   --fw-medium: 500;
   --fw-semibold: 600;
   --fw-bold: 700;
+  /* Разрядка (TURA): мелкие uppercase-лейблы дышат, заголовки чуть разрежены */
+  --ls-wide: 0.06em;
+  --ls-wider: 0.2em;
 
   /* Движение */
   --ease: cubic-bezier(0.2, 0.6, 0.2, 1);
@@ -91,25 +100,27 @@
 [data-theme="light"] {
   color-scheme: light;
 
+  /* TURA в инверсии: серый холст темнее белых «парящих» карточек, акцент — чёрная плита */
+
   /* Фон и поверхности */
-  --bg-base: #f4f6fa;
+  --bg-base: #d7d9dd;
   --bg-surface: #ffffff;
-  --bg-elevated: #ffffff;
-  --bg-inset: #e9edf3;
-  --border: #dde2ea;
-  --border-strong: #c2cad7;
+  --bg-elevated: #f4f5f7;
+  --bg-inset: #e9ebee;
+  --border: #e2e4e8;
+  --border-strong: #c3c7cd;
 
   /* Текст */
-  --fg: #1b2330;
-  --fg-muted: #5b6472;
-  --fg-subtle: #616b7c; /* ≥4.5:1 на surface/inset (WCAG AA, M26.2) */
+  --fg: #17191c;
+  --fg-muted: #565c66;
+  --fg-subtle: #5f6673; /* ≥4.5:1 на surface/inset (WCAG AA, M26.2) */
 
-  /* Акцент */
-  --accent: #2a7de1;
-  --accent-hover: #1f6ccc;
-  --accent-soft: rgba(42, 125, 225, 0.12);
+  /* Акцент — монохром: чёрная плита/линия */
+  --accent: #17191c;
+  --accent-hover: #000000;
+  --accent-soft: rgba(23, 25, 28, 0.08);
   --accent-fg: #ffffff;
-  --accent-gradient: linear-gradient(135deg, #2a7de1 0%, #4da3ff 100%);
+  --accent-gradient: linear-gradient(135deg, #33363c 0%, #17191c 100%);
 
   /* Семантика */
   --success: #2e9e5b;
@@ -123,11 +134,11 @@
   --neutral: #66707d;
   --neutral-soft: rgba(102, 112, 125, 0.12);
 
-  /* Тени */
-  --shadow-1: 0 1px 2px rgba(27, 35, 48, 0.08);
-  --shadow-2: 0 4px 12px rgba(27, 35, 48, 0.10);
-  --shadow-3: 0 12px 32px rgba(27, 35, 48, 0.14);
+  /* Тени — та же «парящая» глубина на сером холсте */
+  --shadow-1: 0 2px 8px rgba(23, 25, 28, 0.10);
+  --shadow-2: 0 10px 30px rgba(23, 25, 28, 0.14);
+  --shadow-3: 0 24px 60px rgba(23, 25, 28, 0.20);
 
   /* Оверлей */
-  --overlay: rgba(27, 35, 48, 0.45); /* фон под модалкой */
+  --overlay: rgba(23, 25, 28, 0.45); /* фон под модалкой */
 }

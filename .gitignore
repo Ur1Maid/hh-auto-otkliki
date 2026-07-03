@@ -6,6 +6,8 @@ node_modules/
 config/accounts/*/resume.md
 config/accounts/*/salary.md
 config/accounts/*/preferences.txt
+logs/messages-log.jsonl
+logs/messages-*.jsonl
 logs/responses-log.jsonl
 logs/responses-*.jsonl
 logs/deepseek-debug.jsonl

@@ -34,7 +34,7 @@ import { looksLikeEmployerVoice, matchesAnyPattern, optionMatches } from './lib/
 import { callDeepSeek, redactSecrets } from './lib/deepseek.js';
 import { runUsageCounter } from './lib/usageCounter.js';
 import { localRelevanceScore, needsModelScoring } from './lib/localScore.js';
-import { appliedKey, isApplied, loadAppliedCache, markApplied, saveAppliedCache } from './lib/appliedCache.js';
+import { appliedKey, loadAppliedCache, markApplied, saveAppliedCache } from './lib/appliedCache.js';
 import { cacheKey, getCached, hashResume, loadCache, saveCache, setCached } from './lib/scoreCache.js';
 import { coverLetterRequired } from './lib/coverLetter.js';
 import { isAlreadyApplied } from './lib/applied.js';
@@ -71,7 +71,14 @@ const DEFAULT_MAX_DELAY_SEC = 3.5;
 // Таймаут-гард на сбор вакансий (M16.4): навигация/пагинация поиска не должна висеть
 // вечно (боль M16 — apply застревал на фазе collecting). Бюджет щедрый — легитимный
 // сбор пула (до ~10 страниц по 100) укладывается; превышение → graceful-стоп шага.
-const COLLECT_VACANCIES_TIMEOUT_MS = 180000;
+// 600с (было 180с, чинили 2026-07-04): после фикса зависших страниц пагинация реально
+// листает до ~50 страниц × ~5с ≈ 250с — старый бюджет, рассчитанный на «10 страниц по 100»,
+// срубал здоровый сбор и ВЫБРАСЫВАЛ собранное (643 вакансии → 0 откликов). Основной стоп
+// теперь мягкий — дедлайн ВНУТРИ collectFromSearch (возвращает собранное); этот внешний
+// кэп — только страховка от полного зависания шага.
+const COLLECT_VACANCIES_TIMEOUT_MS = 600000;
+// Мягкий дедлайн самого сбора: прекращаем листать и работаем с тем, что собрано.
+const COLLECT_SOFT_BUDGET_MS = 480000;
 // Уникальный сентинел таймаута сбора — отличим от любого валидного результата collect.
 const COLLECT_TIMEOUT = Symbol('collect-timeout');
 // Под-лимит на ОДНУ страницу выдачи (M18.4): навигация+чтение одной страницы пагинации
@@ -281,17 +288,28 @@ async function loadKnowledgeBase(directory) {
 // Все шаги best-effort — единичный сбой страницы возвращает пустой список (сбор продолжится
 // или завершится с частичным пулом), не роняет collectFromSearch.
 async function loadSearchPage(page, nextUrl) {
+  // Пошаговые тайминги (чиним «страница 2+ виснет >30с»): изолированные замеры не
+  // воспроизводят зависание — только этот лог покажет, какой шаг съедает бюджет в prod.
+  // В лог идут ТОЛЬКО миллисекунды шагов (без URL/текста страницы).
+  const t0 = performance.now();
+  const stepMs = [];
+  const mark = (name) => stepMs.push(`${name}=${Math.round(performance.now() - t0)}мс`);
   // 'commit' вместо 'domcontentloaded' (чинили M20.x): антибот-проверка hh.ru не всегда
   // догружает DOM до состояния domcontentloaded — goto с этим waitUntil висел ~30с.
   // 'commit' возвращается сразу по приходу ответа сервера; дальше — ограниченное ожидание
   // карточек ниже (не бесконечное), так что и успех, и неудача теперь быстрые.
   await page.goto(nextUrl.toString(), { waitUntil: 'commit' }).catch(() => {});
+  mark('goto');
   await dismissHarmlessPopups(page);
+  mark('popups');
   // Ждём появления карточек выдачи под таймаутом (капча/медленная выдача не вешают сбор).
   await page.waitForSelector('[data-qa="vacancy-serp__vacancy"]', { timeout: 15000 }).catch(() => {});
+  mark('cards');
   // Карточки уже дождались селектором выше — короткий добор рендера (плашки/лейблы) по сигналу
   // networkidle под кэпом вместо слепого сна (M21.2).
   await settlePage(page, 'searchCards');
+  mark('settle');
+  console.log(`[timing] страница выдачи: ${stepMs.join(' ')}`);
 
   // Карточки выдачи: URL + флаг удалёнки + компания (M3.8) + текст плашки совпадения (M3.3).
   const cards = await page.$$eval('[data-qa="vacancy-serp__vacancy"]', (nodes) =>
@@ -352,12 +370,28 @@ async function collectFromSearch(page, searchUrl, limit) {
   const seen = new Set();   // канонические URL, уже собранные (дедуп во время сбора)
   const items = [];         // сырые карточки { url, remote } в DOM-порядке
   const baseUrl = new URL(searchUrl);
-  baseUrl.searchParams.set('per_page', '100');
+  // per_page=100 убран (чинили «отклики топчутся на 20»): живой замер 2026-07-04 показал,
+  // что hh.ru его ИГНОРИРУЕТ (всегда 20 карточек/страницу) — параметр лишь делал запрос
+  // нестандартным («ботным»). Пагинация page=N при этом честно листает (проверено rapid-fire).
   let pageIndex = Number(baseUrl.searchParams.get('page') || 0);
   let pagesWithoutNewVacancies = 0;
+  // Мягкий дедлайн сбора: важнее вернуть СОБРАННОЕ, чем дособрать хвост. Внешний
+  // withTimeout при срабатывании выбрасывает всё (сентинел вместо результата) — поэтому
+  // бюджет контролируем внутри и выходим штатно с частичным пулом.
+  const collectDeadline = performance.now() + COLLECT_SOFT_BUDGET_MS;
+  // Подряд зависшие страницы: одну зависшую СКИПАЕМ (теряем max ~20 вакансий), сбор
+  // продолжается со следующей. Прежний break на первой же зависшей обрывал ВЕСЬ сбор —
+  // прогоны вечно крутили первые 20 (сплошь already_applied) и «не работали». Стоп только
+  // после HUNG_PAGES_MAX_STREAK подряд (сеть/сессия умерла — дальше смысла нет).
+  const HUNG_PAGES_MAX_STREAK = 3;
+  let hungStreak = 0;
   let captchaGaveUp = false; // капча не решена за отведённое время — прекращаем сбор совсем
 
   while (seen.size < limit && pagesWithoutNewVacancies < 2) {
+    if (performance.now() > collectDeadline) {
+      console.log(`Бюджет сбора (${Math.round(COLLECT_SOFT_BUDGET_MS / 1000)}с) исчерпан — прекращаю листать, работаю с собранным (${seen.size}).`);
+      break;
+    }
     const nextUrl = new URL(baseUrl);
     nextUrl.searchParams.set('page', String(pageIndex));
     const beforePage = seen.size;
@@ -427,9 +461,19 @@ async function collectFromSearch(page, searchUrl, limit) {
     }
     if (captchaGaveUp) break; // сдались на капче — выходим с уже накопленным (частичным) пулом
     if (pageItems === COLLECT_PAGE_TIMEOUT) {
-      console.log(`Страница ${pageIndex + 1} выдачи зависла (>${Math.round(COLLECT_PAGE_TIMEOUT_MS / 1000)}с) после ${PAGE_LOAD_ATTEMPTS} попыток — прекращаю сбор, возвращаю собранное (${seen.size}).`);
-      break;
+      hungStreak += 1;
+      if (hungStreak >= HUNG_PAGES_MAX_STREAK) {
+        console.log(`Страница ${pageIndex + 1} выдачи зависла (>${Math.round(COLLECT_PAGE_TIMEOUT_MS / 1000)}с), подряд зависших ${hungStreak} — прекращаю сбор, возвращаю собранное (${seen.size}).`);
+        break;
+      }
+      // Скип одной зависшей страницы: транзиентный слоу-волл/нагрузка не должны обрывать
+      // весь сбор (боль «viewed 20, откликов 0»). pagesWithoutNewVacancies не трогаем —
+      // это счётчик конца выдачи, а не сбоев.
+      console.log(`Страница ${pageIndex + 1} выдачи зависла (>${Math.round(COLLECT_PAGE_TIMEOUT_MS / 1000)}с) после ${PAGE_LOAD_ATTEMPTS} попыток — пропускаю её и продолжаю сбор (собрано ${seen.size}).`);
+      pageIndex += 1;
+      continue;
     }
+    hungStreak = 0;
 
     for (const item of pageItems) {
       if (seen.size >= limit) break;
@@ -444,6 +488,11 @@ async function collectFromSearch(page, searchUrl, limit) {
 
     pagesWithoutNewVacancies = added === 0 ? pagesWithoutNewVacancies + 1 : 0;
     pageIndex += 1;
+    // Человеческая пауза между страницами выдачи (анти-бот-пейсинг, как между откликами):
+    // мгновенная пагинация — самый ботный паттерн; 0.4–1.2с почти не замедляют сбор.
+    if (seen.size < limit) {
+      await page.waitForTimeout(randomDelayMs(400, 1200)).catch(() => {});
+    }
   }
 
   // Плашка совпадения (M3.3): текст → число. Дедуп репостов по title+company (M3.8):
@@ -1746,16 +1795,12 @@ async function appendLog(entry, account = 'default') {
 }
 
 async function reviewVacancy(page, url, index, total, { account = 'default', autoApply = false, dryRun = false, deepSeekContext, resumeUpgradeCollector, scoreCache = null, appliedCache = null, resumeHash = '', remoteFromCard = false, matchPercentFromCard = null, onPhase = () => {} } = {}) {
-  // M28.3: по кэшу «уже откликнулись» (эта пара аккаунт+резюме) — страницу не открываем
-  // вовсе (0 goto, 0 токенов). ИНВАРИАНТ: кэш только помечает applied и ведёт к раннему
-  // return — он НИКОГДА не пропускает вакансию К отклику и не участвует в скоринге.
+  // Кэш applied больше НЕ пропускает вакансию без открытия страницы (изменение 2026-07-04,
+  // запрос владельца): hh.ru при нескольких резюме позволяет откликнуться на «уже откликнутую»
+  // вакансию другим резюме — возможность видна только по живой кнопке отклика на странице.
+  // Ранний кэш-скип (M28.3) прятал кнопку → вакансии терялись. Кэш остаётся write-only
+  // (markApplied ниже) — как журнал; решение принимает наличие кнопки (см. pageLooksApplied-блок).
   const appliedCacheEntryKey = appliedCache ? appliedKey(account, resumeHash, url) : '';
-  if (!recheckApplied && appliedCacheEntryKey && isApplied(appliedCache, appliedCacheEntryKey)) {
-    console.log(`[${account}] [${index}/${total}] Пропускаю без навигации: уже откликались по кэшу applied (0 goto, 0 токенов).`);
-    return { status: 'already_applied' };
-  }
-  // recheckApplied: локальный кэш проигнорирован — открываем страницу и решаем по реальному
-  // hh.ru (pageLooksApplied ниже). Реально откликнутые всё равно скипнутся — повторно нельзя.
 
   // M21.3: если карточка выдачи уже даёт уверенный low-match reject (M3.3), открывать
   // страницу ради скоринга не нужно — исход известен из данных карточки (0 goto, 0 токенов).
@@ -1789,17 +1834,22 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   // кэпом вместо слепого сна — текст для скоринга ниже читается с собственным таймаутом (M21.2).
   await settlePage(page, 'vacancyPage', { selector: 'h1' });
 
-  // M28.1: ранняя детекция «уже откликнулись» — сразу после готовности страницы, ДО фазы
-  // скоринга и полного чтения текста вакансии (раньше applied-вакансия впустую проходила
-  // getVacancyText). Заголовок читаем best-effort — он нужен для лога/сводки.
+  // M28.1 + правка 2026-07-04: текст «уже откликнулись» сам по себе НЕ терминален —
+  // решает КНОПКА отклика. hh.ru при нескольких резюме оставляет возможность откликнуться
+  // другим резюме (кнопка видна рядом с плашкой «вы откликнулись»). Кнопки нет → настоящий
+  // already_applied; кнопка есть → продолжаем обычный флоу (скоринг → отклик).
   if (await pageLooksApplied(page)) {
-    const title = await page.locator('h1').first().innerText({ timeout: 3000 }).catch(() => 'Без заголовка');
-    console.log(`\n[${account}] [${index}/${total}] ${title}`);
-    console.log(url);
-    console.log('Уже откликнулись на эту вакансию — скоринг DeepSeek и автоотклик пропускаю (0 токенов).');
-    // M28.3: запоминаем в кэше — следующий прогон не станет даже открывать страницу.
-    if (appliedCacheEntryKey) markApplied(appliedCache, appliedCacheEntryKey, new Date().toISOString());
-    return { status: 'already_applied', title };
+    const button = await findResponseButton(page);
+    if (!button) {
+      const title = await page.locator('h1').first().innerText({ timeout: 3000 }).catch(() => 'Без заголовка');
+      console.log(`\n[${account}] [${index}/${total}] ${title}`);
+      console.log(url);
+      console.log('Уже откликнулись на эту вакансию (кнопки отклика нет) — скоринг DeepSeek и автоотклик пропускаю (0 токенов).');
+      // Журнал кэша (write-only): фиксируем факт applied; решение всегда за живой страницей.
+      if (appliedCacheEntryKey) markApplied(appliedCache, appliedCacheEntryKey, new Date().toISOString());
+      return { status: 'already_applied', title };
+    }
+    console.log(`[${account}] [${index}/${total}] Плашка «уже откликнулись» есть, но кнопка отклика видна — можно откликнуться ещё раз (другим резюме), продолжаю.`);
   }
 
   // Фаза «оценивает»: панель «Сейчас» показывает скоринг i/total (M12.1).
@@ -1939,12 +1989,8 @@ if (missingAccounts.length > 0) {
 }
 
 const minScoreFromEnv = Number(process.env.RELEVANCE_MIN_SCORE);
-// HH_RECHECK_APPLIED=1 — не доверять локальному кэшу «уже откликнулись»: заново открывать
-// такие вакансии и решать по РЕАЛЬНОЙ странице hh.ru. Помогает только если кэш ошибся
-// (false-positive); реально откликнутые всё равно скипаются pageLooksApplied — hh.ru не даёт
-// откликнуться повторно. По умолчанию OFF (кэш M28 экономит время). reviewVacancy читает этот
-// модульный флаг в момент вызова (после полной загрузки модуля — TDZ не задет).
-const recheckApplied = process.env.HH_RECHECK_APPLIED === '1' || process.env.HH_RECHECK_APPLIED === 'true';
+// HH_RECHECK_APPLIED упразднён (2026-07-04): кэш applied больше не гейтит открытие страницы —
+// решение об отклике всегда принимает живая кнопка (мульти-резюме, см. reviewVacancy).
 const sharedDeepSeekContext = {
   knowledgeBase: await loadKnowledgeBase(dataDir),
   apiKey: process.env.DEEPSEEK_API_KEY || '',

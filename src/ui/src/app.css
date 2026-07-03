@@ -26,10 +26,13 @@
   border-right: 1px solid var(--border);
 }
 
+/* TURA: бренд — жирный uppercase-знак с широкой разрядкой */
 .sidebar-brand {
   padding: var(--sp-4);
-  font-weight: var(--fw-semibold);
-  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+  font-size: var(--fs-md);
+  text-transform: uppercase;
+  letter-spacing: var(--ls-wider);
 }
 
 .sidebar-nav {
@@ -39,12 +42,15 @@
   gap: 2px;
 }
 
+/* TURA: пункты навигации — мелкие uppercase с разрядкой (как PROJECTS / CONTACT) */
 .nav-item {
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-sm);
   color: var(--fg-muted);
   text-decoration: none;
-  font-size: var(--fs-base);
+  font-size: var(--fs-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
   transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
 }
 
@@ -79,8 +85,12 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* TURA: заголовок раздела — жирный uppercase */
 .topbar-title {
   font-size: var(--fs-lg);
+  font-weight: var(--fw-bold);
+  text-transform: uppercase;
+  letter-spacing: var(--ls-wide);
 }
 
 /* Микроанимация смены раздела (M26.2): AppShell пересоздаёт .content по key={route} —

@@ -19,8 +19,13 @@ export const CHAT_SELECTORS = {
     /** Корневой контейнер с тредами. */
     layout: '[data-qa="chatik-layout"]',
 
-    /** Чекбокс фильтра «только непрочитанные». */
-    onlyUnreadCheckbox: '[data-qa="chatik-checkbox-only-unread"]',
+    /**
+     * Чекбокс фильтра «только непрочитанные».
+     * `~=` (токен в списке), а НЕ точное `=`: hh.ru отдаёт data-qa мультизначным
+     * (напр. "chatik-checkbox-only-unread bloko-checkbox_..."), и точный матч даёт 0 узлов →
+     * фильтр молча не включается. См. инстинкт hh-data-qa-may-be-multivalue.
+     */
+    onlyUnreadCheckbox: '[data-qa~="chatik-checkbox-only-unread"]',
 
     /**
      * Ячейка треда. Содержит числовой chatId в data-qa и href="/chat/<id>?hhtmFrom=app".

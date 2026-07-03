@@ -17,6 +17,9 @@
  */
 
 import { fileURLToPath } from 'node:url';
+import { appendFile, mkdir } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { getMessagesLogPath } from './config.js';
 import { CHAT_SELECTORS, CHATIK_IFRAME_SELECTOR, CHATIK_URL_PATTERN } from './lib/selectors.js';
 import { parseThreadList, parseThreadMessages, mergeThreadsById } from './lib/chatParse.js';
 import { decideReply } from './lib/replyPolicy.js';
@@ -98,6 +101,27 @@ export async function listThreads(frame) {
 }
 
 /**
+ * Best-effort трейс-лог потока сообщений в logs/messages-<account>.jsonl.
+ * Пишем ТОЛЬКО служебные поля (event, счётчики, булевы, chatId, enum-исходы) — никогда
+ * текст письма работодателя/наш ответ/PII (см. security.md). Никогда не бросает: сбой
+ * записи лога не должен ронять обработку сообщений.
+ *
+ * @param {string} event — короткая метка шага (напр. 'filter', 'threads', 'done').
+ * @param {Record<string, unknown>} [fields] — только безопасные служебные поля.
+ * @param {string} [account]
+ */
+async function traceMessages(event, fields = {}, account = '') {
+  try {
+    const path = getMessagesLogPath(account);
+    await mkdir(dirname(path), { recursive: true }).catch(() => {});
+    const line = JSON.stringify({ event, ...fields, account: account || 'default', at: new Date().toISOString() });
+    await appendFile(path, `${line}\n`);
+  } catch {
+    // лог — вспомогательный; молча деградируем
+  }
+}
+
+/**
  * Включает фильтр «только непрочитанные» в списке тредов chatik (best-effort).
  *
  * Резолвит M-баг: список тредов ВИРТУАЛИЗИРОВАН (в DOM единовременно ~14 строк), а
@@ -107,34 +131,73 @@ export async function listThreads(frame) {
  * КАЖДАЯ отрендеренная ячейка гарантированно непрочитана (проверено на живом DOM).
  *
  * @param {import('playwright').Frame | import('playwright').Page} frame
- * @returns {Promise<boolean>} true — чекбокс найден и нажат; false — не найден/не видим (fallback на бейджи).
+ * @param {string} [account] — для трейс-лога (logs/messages-<account>.jsonl).
+ * @returns {Promise<boolean>} true — фильтр включён (или уже был); false — не найден/не встал (fallback на бейджи).
  */
-export async function enableOnlyUnreadFilter(frame) {
-  const checkbox = frame.locator(CHAT_SELECTORS.threadList.onlyUnreadCheckbox);
+export async function enableOnlyUnreadFilter(frame, account = '') {
+  const sel = CHAT_SELECTORS.threadList.onlyUnreadCheckbox;
+  const checkbox = frame.locator(sel);
   // waitFor вместо одноразового isVisible — чекбокс иногда дорендеривается чуть позже.
   const visible = await checkbox
     .waitFor({ state: 'visible', timeout: 5000 })
     .then(() => true)
     .catch(() => false);
-  if (!visible) return false;
+  if (!visible) {
+    await traceMessages('filter', { found: false, reason: 'checkbox_not_visible' }, account);
+    return false;
+  }
 
-  // Идемпотентность (фикс «смотрит все треды»): НЕ тогглим уже включённый фильтр. hh.ru
-  // запоминает состояние галочки между сессиями — прежний безусловный .click() снимал уже
-  // стоящую галочку → список показывал ВСЕ треды. Читаем состояние и кликаем только если
-  // выключено. isChecked работает на настоящем checkbox/role=checkbox; на обёртке-не-инпуте
-  // бросает → null → кликаем один раз как раньше (не хуже прежнего поведения).
-  // ponytail: обёртка без role=checkbox не идемпотентна; апгрейд — сверить живой DOM.
-  const already = await checkbox.isChecked().catch(() => null);
-  if (already === true) return true; // фильтр уже включён — ничего не трогаем
+  // Читаем ИСТИННОЕ состояние галочки из DOM (идемпотентность — фикс «смотрит все треды»:
+  // hh.ru запоминает фильтр между сессиями, безусловный .click() снял бы уже стоящую галочку).
+  // Предыдущая версия читала Playwright .isChecked(), который бросает на bloko-обёртке
+  // (label вокруг скрытого input) → null → не идемпотентно. Здесь читаем и .checked самого
+  // input, и aria-checked — работает и на инпуте, и на ARIA-обёртке.
+  const checkedBefore = await readCheckboxState(frame, sel);
+  if (checkedBefore === true) {
+    await traceMessages('filter', { found: true, checkedBefore: true, clicked: false, ok: true }, account);
+    return true; // фильтр уже включён — ничего не трогаем
+  }
 
   const clicked = await checkbox
     .click({ timeout: 5000 })
     .then(() => true)
     .catch(() => false);
-  if (!clicked) return false;
 
-  await frame.waitForTimeout(600).catch(() => {});
-  return true;
+  // hh.ru обновляет состояние галочки (input.checked/aria) не мгновенно — поллим до 5×200мс,
+  // иначе одноразовое чтение ловит гонку и даёт ложный checkedAfter:false → лог «ok:false» и
+  // лишний полный скролл (maxRounds 80 вместо 25). На таргетинг не влияет (он по бейджу).
+  let checkedAfter = null;
+  for (let i = 0; i < 5; i += 1) {
+    await frame.waitForTimeout(200).catch(() => {});
+    checkedAfter = await readCheckboxState(frame, sel);
+    if (checkedAfter === true) break;
+  }
+  // ok, если после клика фильтр читается как включённый; при неизвестном состоянии
+  // (checkedAfter === null — обёртка без читаемого состояния) доверяем факту успешного клика,
+  // как в прежнем поведении.
+  const ok = clicked && checkedAfter !== false;
+  await traceMessages('filter', { found: true, checkedBefore, clicked, checkedAfter, ok }, account);
+  return ok;
+}
+
+/**
+ * Читает состояние чекбокса из живого DOM: сперва `.checked` реального input, затем aria-checked.
+ * @returns {Promise<boolean|null>} true/false — состояние прочитано; null — элемент/состояние не найдены.
+ */
+async function readCheckboxState(frame, sel) {
+  return frame
+    .evaluate((s) => {
+      const el = document.querySelector(s);
+      if (!el) return null;
+      const input = el.matches('input[type="checkbox"]')
+        ? el
+        : el.querySelector('input[type="checkbox"]');
+      if (input) return Boolean(input.checked);
+      const aria = el.getAttribute('aria-checked');
+      if (aria != null) return aria === 'true';
+      return null;
+    }, sel)
+    .catch(() => null);
 }
 
 /**
@@ -285,6 +348,8 @@ export async function processUnread(page, opts = {}) {
   // Используем переданный трекер или создаём локальный для этой сессии.
   const tracker = opts.tracker ?? createProcessedTracker();
 
+  await traceMessages('start', { includeRead, dryRun, replyAuto }, account);
+
   // 0. Переходим на страницу чата (chatik рендерится инлайн на hh.ru/chat).
   //    best-effort: ошибка навигации не бросается — getChatFrame вернёт null ниже.
   await page.goto(CHAT_URL, { waitUntil: 'domcontentloaded' }).catch(() => {});
@@ -313,6 +378,7 @@ export async function processUnread(page, opts = {}) {
         ? '[messages] Сессия разлогинена — нужен вход, обработка сообщений пропущена'
         : '[messages] Чат не найден, пропускаем обработку сообщений',
     );
+    await traceMessages('no_chat', { loggedOut }, account);
     // chatFound=false → «Чат не найден» (M18.5); loggedOut=true → вызывающий (daemon)
     // поднимет heartbeat state='logged_out' вместо безобидного «Готово».
     return { processed: 0, replied: 0, skipped: 0, manual: 0, errors: 0, chatFound: false, loggedOut };
@@ -324,25 +390,29 @@ export async function processUnread(page, opts = {}) {
   //    «нет непрочитанных» при 100+ реальных. С includeRead — все треды (чтобы поймать
   //    employer-last в уже «прочитанных»); decideReply отсеет те, где последнее сообщение
   //    наше или системное.
-  const filterEnabled = includeRead ? false : await enableOnlyUnreadFilter(frame);
+  const filterEnabled = includeRead ? false : await enableOnlyUnreadFilter(frame, account);
   // M2: когда фильтр «только непрочитанные» включён, список короткий — не гоняем скролл до
   // 80 раундов (это и была «вечность»). Без фильтра (includeRead / чекбокс не встал) —
   // прежний полный обход, иначе можно недосмотреть треды.
   const threads = await collectThreadsScrolling(frame, page, filterEnabled ? { maxRounds: 25 } : {});
+  // targets: ВСЕГДА по бейджу непрочитанного (кроме includeRead), даже когда чекбокс-фильтр
+  // включён. Раньше при filterEnabled брали ВСЕ собранные треды как непрочитанные — но на
+  // живом DOM (belonogov, 2026-07-03) collectThreadsScrolling успевает собрать полный список
+  // (145 тредов), пока hh.ru ещё дорисовывает отфильтрованную выдачу (гонка «фильтр не осел»),
+  // и тогда все 145 прочитанных уходят в обработку → демон кликает по ячейкам, которых уже нет
+  // в DOM, и «не просматривает». Бейдж непрочитанного надёжен: реальный unread-тред его несёт
+  // (скролл видит его строку), прочитанные — нет. Чекбокс остаётся ради короткого списка (скролл
+  // maxRounds=25), но для выбора тредов ему больше не доверяем.
   const targets = includeRead
     ? threads
-    : filterEnabled
-      // Чекбокс-фильтр гарантирует: каждая отрендеренная ячейка непрочитана (бейджи могут
-      // отставать от рендера, поэтому доп. фильтрацию по unread здесь не делаем).
-      ? threads
-      // Fallback: чекбокса нет на странице — используем старое поведение по бейджам.
-      : threads.filter((t) => t.unread === true);
+    : threads.filter((t) => t.unread === true);
   console.log(
     `[messages] ${account ? `[${account}] ` : ''}` +
     (includeRead
       ? `Тредов к осмотру (включая прочитанные): ${targets.length} из ${threads.length}`
       : `Найдено непрочитанных тредов: ${targets.length}`)
   );
+  await traceMessages('threads', { filterEnabled, collected: threads.length, targets: targets.length, includeRead }, account);
 
   // Прогресс-логирование обхода: total/logPrefix для строк вида «Тред i/total».
   // Без них при большом списке (100+) шаг после «Найдено N тредов» выглядит как
@@ -522,6 +592,7 @@ export async function processUnread(page, opts = {}) {
     (openedCount ? `, среднее ${avg}мс/открытый` : '')
   );
 
+  await traceMessages('done', { processed, replied, skipped, manual, errors, opened: openedCount, cachedSkips }, account);
   // chatFound=true → исход различает «нет новых» (processed=0) и «обработано» (M18.5).
   return { processed, replied, skipped, manual, errors, chatFound: true };
 }

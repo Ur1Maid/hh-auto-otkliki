@@ -75,7 +75,11 @@ export async function dismissHarmlessPopups(page) {
   for (const label of harmlessLabels) {
     const button = page.getByRole('button', { name: label }).first();
     if (await button.isVisible().catch(() => false)) {
-      await button.click().catch(() => {});
+      // Явный короткий timeout (чинили «страница 2+ выдачи виснет >30с», 2026-07-04):
+      // click() без таймаута ждёт actionability до дефолтных 30с. Виджет (опрос/чат-бабл)
+      // с перекрытой кнопкой «Закрыть» вешал КАЖДЫЙ вызов на 30с — это best-effort
+      // закрытие попапов, не критичный шаг: не кликнулось за 2с → идём дальше.
+      await button.click({ timeout: 2000 }).catch(() => {});
       await page.waitForTimeout(400);
     }
   }
