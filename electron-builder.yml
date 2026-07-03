@@ -24,6 +24,8 @@ files:
 # Записываемое состояние всё равно уходит в userData (Mp1), а не в установочную папку.
 asar: false
 win:
-  # Кастомная иконка не задана — используется дефолтная Electron (add build/icon.ico when needed).
+  # Иконка (M33.3): монохромный TURA-знак «HH», сгенерирован без зависимостей
+  # (node build/gen-icon.mjs). electron-builder принимает PNG ≥256×256 и сам делает .ico.
+  icon: build/icon.png
   # Таргет переопределяется флагом в npm-скриптах (--dir | --win portable | --win nsis portable).
   target: dir

@@ -64,10 +64,14 @@ let isQuitting = false;
 
 /** Создаёт главное окно: прод — собранный dist офлайн; HH_UI_DEV=1 — Vite dev-server (loopback). */
 async function createWindow() {
+  // Иконка окна/таскбара в dev (M33.3): build/icon.png не попадает в упаковку
+  // (в exe иконку зашивает electron-builder win.icon), поэтому — только если файл на месте.
+  const iconPath = join(here, '..', 'build', 'icon.png');
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
     title: 'hh-auto-otkliki — панель',
+    ...(existsSync(iconPath) ? { icon: iconPath } : {}),
     // Frameless (M33.1): системную рамку/титлбар рисует сам рендерер (Titlebar.jsx, M33.2).
     // Управление окном идёт через IPC 'win:*' (registerIpc) — открытого порта не добавляем.
     frame: false,
