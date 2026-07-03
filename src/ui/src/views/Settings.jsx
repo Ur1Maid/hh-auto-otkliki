@@ -1,45 +1,120 @@
-// src/ui/src/views/Settings.jsx — заглушка раздела «Настройки» (наполнение — M25.3, ветка ui-newux).
+// src/ui/src/views/Settings.jsx — раздел «Настройки» (M25.3): тумблер темы, «Стоп всех задач»,
+// автозапуск и планировщик/пороги.
+//
+// Автозапуск и рабочие часы/пороги показаны READ-ONLY с пометкой «нужен новый IPC»:
+// app.setLoginItemSettings и фактическая конфигурация живут в main-процессе, а контракт
+// window.api (preload.cjs) в блоке M22–M26 заморожен — переключение из панели потребует
+// нового канала (например dash:autostart) в майлстоуне, владеющем electron-main.js/preload.cjs.
 
-import { useState } from 'preact/hooks';
-import { Card, Toggle, Button, Modal } from '../components/primitives.jsx';
+import { theme, toggleTheme } from '../state/theme.js';
+import { tasks } from '../state/data.js';
+import { stop } from '../api.js';
 import { pushToast } from '../state/toasts.js';
+import { Card, Toggle, Button, Badge } from '../components/primitives.jsx';
+
+/** Уникальные имена аккаунтов с запущенными задачами. Never throws на битом снимке. */
+function runningAccounts(taskList) {
+  const names = new Set();
+  for (const t of Array.isArray(taskList) ? taskList : []) {
+    if (t && typeof t === 'object' && typeof t.account === 'string' && t.account) {
+      names.add(t.account);
+    }
+  }
+  return [...names];
+}
+
+/**
+ * «Стоп всех задач»: stop({account}) без task останавливает все задачи аккаунта
+ * (контракт taskRunner.stop — тот же путь, что у трея). Идём только по аккаунтам
+ * с запущенными задачами, чтобы не собирать 404 «нет запущенной задачи» по простаивающим.
+ */
+async function stopAllTasks() {
+  const names = runningAccounts(tasks.value);
+  if (names.length === 0) {
+    pushToast('Нет запущенных задач', 'info');
+    return;
+  }
+  const failed = [];
+  for (const account of names) {
+    try {
+      const json = await stop({ account });
+      if (!json || json.ok === false) failed.push(account);
+    } catch {
+      failed.push(account);
+    }
+  }
+  if (failed.length === 0) {
+    pushToast('Остановлены задачи всех аккаунтов (' + names.length + ')', 'success');
+  } else {
+    pushToast('Не удалось остановить: ' + failed.join(', '), 'error');
+  }
+}
+
+/** Строка read-only настройки: подпись + значение (дефолт из кода). */
+function ReadOnlyRow({ label, value }) {
+  return (
+    <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
+      <span>{label}:</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
 
 export function Settings() {
-  const [autostart, setAutostart] = useState(false);
-  const [modalOpen, setModalOpen] = useState(false);
+  const taskList = Array.isArray(tasks.value) ? tasks.value : [];
+  const runningCount = taskList.length;
 
   return (
-    <section class="view-stub">
+    <section class="view settings">
       <h2>Настройки</h2>
-      <p class="view-stub-note">
-        Раздел в разработке (M25.3): тумблер темы, «Стоп всех задач», автозапуск; рабочие
-        часы/пороги — read-only.
-      </p>
-      <div class="demo-block">
-        <p class="demo-title">Примитивы Cloud UI (M22.6, демо — наполнит M25.3)</p>
-        <Card title="Демо-настройки">
-          <Toggle checked={autostart} onChange={setAutostart} label="Автозапуск" />
-          <div class="demo-grid">
-            <Button variant="ghost" onClick={() => setModalOpen(true)}>
-              Открыть модалку
+
+      {/* Инлайн-стили ниже — временная раскладка: ветка не владеет CSS; переезд в .settings-* при интеграции M26. */}
+      <div class="settings-list" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <Card title="Внешний вид">
+          <Toggle
+            checked={theme.value === 'light'}
+            onChange={() => toggleTheme()}
+            label="Светлая тема"
+          />
+        </Card>
+
+        <Card title="Задачи">
+          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <Button variant="danger" disabled={runningCount === 0} onClick={() => stopAllTasks()}>
+              Стоп всех задач
             </Button>
-            <Button variant="ghost" onClick={() => pushToast('Демо-тост', 'success')}>
-              Показать тост
-            </Button>
+            <span>{runningCount > 0 ? 'Запущено задач: ' + runningCount : 'Запущенных задач нет'}</span>
           </div>
         </Card>
-        <Modal
-          open={modalOpen}
-          title="Демо-модалка"
-          onClose={() => setModalOpen(false)}
-          actions={
-            <Button variant="ghost" onClick={() => setModalOpen(false)}>
-              Закрыть
-            </Button>
-          }
-        >
-          <p>Пример содержимого модального окна Cloud UI.</p>
-        </Modal>
+
+        <Card title="Автозапуск">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
+              <span>Запускать при старте системы</span>
+              <Badge kind="neutral">управляется из трея</Badge>
+            </div>
+            <p style={{ margin: 0 }}>
+              Переключатель — в меню иконки трея («Запускать при старте»). Управление из панели —
+              нужен новый IPC.
+            </p>
+          </div>
+        </Card>
+
+        <Card title="Планировщик и пороги (read-only)">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {/* Значения — дефолты бэкенда: schedule.js WORK_START_HOUR/WORK_END_HOUR,
+                heartbeat.js DEFAULT_STALE_THRESHOLD_MS, alerts.js DEFAULT_THRESHOLDS. */}
+            <ReadOnlyRow label="Рабочие часы (МСК)" value="09:00–18:00" />
+            <ReadOnlyRow label="Порог «завис» (нет хартбита)" value="120 с" />
+            <ReadOnlyRow label="Алерт: ошибок DeepSeek за день" value="> 3" />
+            <ReadOnlyRow label="Алерт: ошибок откликов за день" value="> 5" />
+            <ReadOnlyRow label="Алерт: тредов в ручную за день" value="> 15" />
+            <p style={{ margin: 0 }}>
+              Показаны значения по умолчанию из кода. Чтение фактической конфигурации и
+              редактирование — нужен новый IPC.
+            </p>
+          </div>
+        </Card>
       </div>
     </section>
   );
