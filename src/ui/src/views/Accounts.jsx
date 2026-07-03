@@ -1,10 +1,11 @@
 // src/ui/src/views/Accounts.jsx — раздел «Аккаунты» (M25.2): карточка на аккаунт — статус
 // сессии, KPI, запущенные задачи, быстрые Старт/Стоп/Войти.
 
+import { useState } from 'preact/hooks';
 import { accounts, live, metrics, tasks } from '../state/data.js';
 import { start, stop, loginDone } from '../api.js';
 import { pushToast } from '../state/toasts.js';
-import { Card, StatusDot, Badge, EmptyState, Skeleton, Button } from '../components/primitives.jsx';
+import { Card, StatusDot, Badge, EmptyState, Skeleton, Button, TextField, NumberField } from '../components/primitives.jsx';
 
 // Те же подписи живости, что и в старой панели (src/ui/app.js:232) и в Dashboard.jsx.
 const LIVENESS_LABEL = {
@@ -66,6 +67,28 @@ async function handleStart(payload) {
   }
 }
 
+/**
+ * «Старт» аккаунта = весь конвейер: отклики + сообщения + резюме (live, как в «Управление»).
+ * Отклики получают текст/регион/лимит из полей карточки (без запроса пул пустой). Сообщения и
+ * резюме запроса не требуют. Запускаем ТОЛЬКО ещё не запущенные задачи (`running`), чтобы
+ * повторный клик не сыпал тостами «уже запущено» (taskRunner вернул бы 409). Расписание —
+ * не задача панели, а фоновый демон-планировщик; здесь не запускается.
+ */
+async function startPipeline(name, search, running) {
+  if (!running.has('apply')) {
+    const applyPayload = { task: 'apply', account: name, live: true };
+    const t = (search.text || '').trim();
+    const a = (search.area || '').trim();
+    const l = Number(search.limit);
+    if (t) applyPayload.text = t;
+    if (a) applyPayload.area = a;
+    if (Number.isFinite(l) && l > 0) applyPayload.limit = l;
+    await handleStart(applyPayload);
+  }
+  if (!running.has('messages')) await handleStart({ task: 'messages', account: name, live: true });
+  if (!running.has('resume')) await handleStart({ task: 'resume', account: name, live: true });
+}
+
 /** Стоп задачи(-й) аккаунта; тосты вместо alert() старой панели (app.js:205-216). */
 async function handleStop(payload) {
   try {
@@ -90,6 +113,94 @@ async function handleLoginDone(name) {
   } catch {
     pushToast('Ошибка сохранения входа', 'error');
   }
+}
+
+/**
+ * Карточка одного аккаунта. Отдельный компонент — чтобы держать локальное состояние полей
+ * поиска (text/area/limit) для «Старта» откликов (хуки нельзя вызывать внутри .map родителя).
+ */
+function AccountCard({ name, entry, accountTasks, stats }) {
+  const [text, setText] = useState('');
+  const [area, setArea] = useState('1');
+  const [limit, setLimit] = useState('200');
+
+  const liveness = entry ? entry.liveness : 'idle';
+  const running = new Set(accountTasks.map((t) => t && t.task));
+  const loginRunning = running.has('login');
+  const hasRunning = accountTasks.length > 0;
+  // «Старт» = весь конвейер; блокируем только когда все три уже идут (иначе кнопка «докидывает»
+  // недостающие задачи). login считается отдельно (своя кнопка «Войти»).
+  const pipelineAllRunning = running.has('apply') && running.has('messages') && running.has('resume');
+
+  return (
+    <Card title={name}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
+          <StatusDot state={liveness} label={LIVENESS_LABEL[liveness] || 'простой'} />
+          <span>{entry ? entry.phaseLabel : ''}</span>
+          {liveness === 'logged_out' ? (
+            <Badge kind="danger">разлогин</Badge>
+          ) : entry ? (
+            <Badge kind="success">в сети</Badge>
+          ) : (
+            <Badge kind="neutral">нет данных</Badge>
+          )}
+        </div>
+
+        <div>
+          {stats ? (
+            <span>{num(stats.applied)} откликов · {num(stats.total)} осмотрено · {num(stats.errors)} ошибок</span>
+          ) : (
+            <span>ещё нет статистики</span>
+          )}
+        </div>
+
+        {accountTasks.length > 0 && (
+          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            {accountTasks.map((t) => (
+              <Badge key={t.task} kind="info">{TASK_LABEL[t.task] || t.task}</Badge>
+            ))}
+          </div>
+        )}
+
+        {/* Поля поиска для откликов (без них пул пуст). Сообщения/резюме запроса не требуют. */}
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <TextField label="Текст поиска" value={text} onInput={setText} placeholder="напр. DevOps" />
+          <NumberField label="Регион (1 = Москва)" value={area} onInput={setArea} min={0} placeholder="area" />
+          <NumberField label="Лимит откликов" value={limit} onInput={setLimit} min={1} placeholder="limit" />
+        </div>
+
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <Button
+            variant="primary"
+            disabled={pipelineAllRunning}
+            onClick={() => startPipeline(name, { text, area, limit }, running)}
+          >
+            Старт (всё)
+          </Button>
+          <Button
+            variant="danger"
+            disabled={!hasRunning}
+            onClick={() => handleStop({ account: name })}
+          >
+            Стоп
+          </Button>
+          <Button
+            variant="ghost"
+            disabled={loginRunning}
+            onClick={() => handleStart({ task: 'login', account: name, live: true })}
+          >
+            Войти
+          </Button>
+          {loginRunning && (
+            <Button variant="ghost" onClick={() => handleLoginDone(name)}>
+              Готово (сохранить вход)
+            </Button>
+          )}
+        </div>
+      </div>
+    </Card>
+  );
 }
 
 export function Accounts() {
@@ -126,78 +237,15 @@ export function Accounts() {
 
       {/* Инлайн-стили ниже — временная раскладка: ветка не владеет CSS; переезд в .accounts-* при интеграции M26. */}
       <div class="accounts-list" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        {names.map((name) => {
-          const entry = findLiveEntry(liveSnap, name);
-          const liveness = entry ? entry.liveness : 'idle';
-          const accountTasks = taskList.filter((t) => t && t.account === name);
-          const applyRunning = accountTasks.some((t) => t.task === 'apply');
-          const loginRunning = accountTasks.some((t) => t.task === 'login');
-          const hasRunning = accountTasks.length > 0;
-          const stats = m?.responses?.byAccount?.[name];
-
-          return (
-            <Card key={name} title={name}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
-                  <StatusDot state={liveness} label={LIVENESS_LABEL[liveness] || 'простой'} />
-                  <span>{entry ? entry.phaseLabel : ''}</span>
-                  {liveness === 'logged_out' ? (
-                    <Badge kind="danger">разлогин</Badge>
-                  ) : entry ? (
-                    <Badge kind="success">в сети</Badge>
-                  ) : (
-                    <Badge kind="neutral">нет данных</Badge>
-                  )}
-                </div>
-
-                <div>
-                  {stats ? (
-                    <span>{num(stats.applied)} откликов · {num(stats.total)} осмотрено · {num(stats.errors)} ошибок</span>
-                  ) : (
-                    <span>ещё нет статистики</span>
-                  )}
-                </div>
-
-                {accountTasks.length > 0 && (
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                    {accountTasks.map((t) => (
-                      <Badge key={t.task} kind="info">{TASK_LABEL[t.task] || t.task}</Badge>
-                    ))}
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <Button
-                    variant="primary"
-                    disabled={applyRunning}
-                    onClick={() => handleStart({ task: 'apply', account: name, live: true })}
-                  >
-                    Старт
-                  </Button>
-                  <Button
-                    variant="danger"
-                    disabled={!hasRunning}
-                    onClick={() => handleStop({ account: name })}
-                  >
-                    Стоп
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    disabled={loginRunning}
-                    onClick={() => handleStart({ task: 'login', account: name, live: true })}
-                  >
-                    Войти
-                  </Button>
-                  {loginRunning && (
-                    <Button variant="ghost" onClick={() => handleLoginDone(name)}>
-                      Готово (сохранить вход)
-                    </Button>
-                  )}
-                </div>
-              </div>
-            </Card>
-          );
-        })}
+        {names.map((name) => (
+          <AccountCard
+            key={name}
+            name={name}
+            entry={findLiveEntry(liveSnap, name)}
+            accountTasks={taskList.filter((t) => t && t.account === name)}
+            stats={m?.responses?.byAccount?.[name]}
+          />
+        ))}
       </div>
     </section>
   );
