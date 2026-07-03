@@ -42,14 +42,25 @@ npm.cmd install
 npx.cmd playwright install chromium
 ```
 
-Требуется Node.js `>=20`.
+Требуется Node.js `>=20` (сборка UI-панели — Node `>=20.19`).
+
+CLI и бэкенд работают **без шага сборки**. Панель управления (Electron) — это Preact-рендерер,
+который собирается Vite в статические файлы:
+
+```powershell
+npm.cmd run ui:build     # собрать рендерер в src/ui/dist/ (нужно один раз перед npm run electron)
+npm.cmd run electron     # открыть панель (грузит dist офлайн, строгий CSP, без сетевого порта)
+npm.cmd run ui:dev       # dev-сервер Vite (только под HH_UI_DEV=1, для разработки UI)
+```
 
 Версии зависимостей:
 
-- Node.js: `>=20`
+- Node.js: `>=20` (UI-сборка — `>=20.19`)
 - Playwright: `^1.52.0` в `package.json`, сейчас зафиксирован `1.60.0` в `package-lock.json`
 - Playwright Core: `1.60.0` в `package-lock.json`
 - fsevents: `2.3.2`, optional-зависимость для macOS
+- UI (только `devDependencies`, в рантайм не входят): `vite`, `preact`, `@preact/signals` —
+  рантайм-зависимость проекта остаётся одна (Playwright); `src/ui/dist/` в git не коммитится
 
 ## Настройка DeepSeek
 

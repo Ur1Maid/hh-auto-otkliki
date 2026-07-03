@@ -5,13 +5,16 @@ Guidance for Claude Code working in this repo (setup adapted from
 
 ## What this is
 A Node.js (ESM, `>=20`) CLI that drives **hh.ru** via **Playwright** and fills application forms
-using the **DeepSeek** API. Multi-account, human-in-the-loop. No build step; pure-module tests via
-`node --test` (`test/*.test.mjs`, ~860 cases — see `.claude/rules/testing.md`).
+using the **DeepSeek** API. Multi-account, human-in-the-loop. The CLI/backend has **no build step**;
+only the Electron panel's renderer is built with Vite (`npm run ui:build` → `src/ui/dist/`, dev-deps
+only). Pure-module tests via `node --test` (`test/*.test.mjs`, ~860 cases — see
+`.claude/rules/testing.md`).
 
 - Entry points: `src/login.js` (save session), `src/review.js` (main flow), `src/check.js` (env check),
   `src/daemon.js` (scheduler / one-shot `--task` for external cron), `src/electron-main.js` (the
   control-panel desktop app — the only UI; no HTTP server/port, IPC to `src/lib/dashboardData.js` /
-  `src/lib/dashboardActions.js` via `src/preload.cjs`, renders `src/ui/index.html` + `src/ui/app.js`).
+  `src/lib/dashboardActions.js` via `src/preload.cjs`, renders the Vite + Preact renderer built
+  offline to `src/ui/dist/` — sources in `src/ui/src/**`, Cloud UI design CSS in `src/ui/src/design/`).
 - Support: `src/browser.js` (Playwright launch + popups), `src/config.js` (paths/accounts),
   `src/prompts.js` (CLI prompts).
 - Accounts: `config/accounts/<name>/{resume.md,salary.md,preferences.txt}` (preferences = structured
@@ -25,7 +28,7 @@ Defined in `.claude/agents/`. For any non-trivial change, delegate through this 
    build-ready plan. Read-only; no product code.
 2. **`orchestrator`** (Opus 4.8) — plans, decomposes, delegates, and is accountable for verification.
    Reads code/logs **via subagents only** — never dumps files into its own long-lived context.
-3. **`implementer`** (Sonnet 4.5) — writes the actual code from a scoped spec.
+3. **`implementer`** (Sonnet 4.6) — writes the actual code from a scoped spec.
 4. **`code-reviewer`** (Opus 4.8) — correctness/resilience/prompt-integrity gate; runs **once per
    completed task / Ralph iteration**, over the whole diff (batched — not after each implementer step).
 5. **`security-reviewer`** (Opus 4.8) — runs at the same completion point when secrets / `.hh-session/`
@@ -77,7 +80,7 @@ prune stale ones. User-level memory is for user preferences, instincts for codeb
 ## Ralph — autonomous loop
 `ralph/` holds an autonomous Ralph loop. It runs headless `claude` repeatedly on `ralph/PROMPT.md`:
 each iteration picks one task from `ralph/ROADMAP.md`, implements it (Opus 4.8 architects &
-orchestrates → Sonnet 4.5 implements → Opus 4.8 reviews once on the full iteration diff), runs
+orchestrates → Sonnet 4.6 implements → Opus 4.8 reviews once on the full iteration diff), runs
 `npm test`, commits, and ticks `[x]`. Shared state lives in
 `ROADMAP.md` / `PROGRESS.md`. Runs only on branch `ralph/auto`. Start:
 `powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1 -MaxIterations 10`. Stop: create
