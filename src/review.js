@@ -1751,10 +1751,12 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   // вовсе (0 goto, 0 токенов). ИНВАРИАНТ: кэш только помечает applied и ведёт к раннему
   // return — он НИКОГДА не пропускает вакансию К отклику и не участвует в скоринге.
   const appliedCacheEntryKey = appliedCache ? appliedKey(account, resumeHash, url) : '';
-  if (appliedCacheEntryKey && isApplied(appliedCache, appliedCacheEntryKey)) {
+  if (!recheckApplied && appliedCacheEntryKey && isApplied(appliedCache, appliedCacheEntryKey)) {
     console.log(`[${account}] [${index}/${total}] Пропускаю без навигации: уже откликались по кэшу applied (0 goto, 0 токенов).`);
     return { status: 'already_applied' };
   }
+  // recheckApplied: локальный кэш проигнорирован — открываем страницу и решаем по реальному
+  // hh.ru (pageLooksApplied ниже). Реально откликнутые всё равно скипнутся — повторно нельзя.
 
   // M21.3: если карточка выдачи уже даёт уверенный low-match reject (M3.3), открывать
   // страницу ради скоринга не нужно — исход известен из данных карточки (0 goto, 0 токенов).
@@ -1926,6 +1928,12 @@ if (missingAccounts.length > 0) {
 }
 
 const minScoreFromEnv = Number(process.env.RELEVANCE_MIN_SCORE);
+// HH_RECHECK_APPLIED=1 — не доверять локальному кэшу «уже откликнулись»: заново открывать
+// такие вакансии и решать по РЕАЛЬНОЙ странице hh.ru. Помогает только если кэш ошибся
+// (false-positive); реально откликнутые всё равно скипаются pageLooksApplied — hh.ru не даёт
+// откликнуться повторно. По умолчанию OFF (кэш M28 экономит время). reviewVacancy читает этот
+// модульный флаг в момент вызова (после полной загрузки модуля — TDZ не задет).
+const recheckApplied = process.env.HH_RECHECK_APPLIED === '1' || process.env.HH_RECHECK_APPLIED === 'true';
 const sharedDeepSeekContext = {
   knowledgeBase: await loadKnowledgeBase(dataDir),
   apiKey: process.env.DEEPSEEK_API_KEY || '',
