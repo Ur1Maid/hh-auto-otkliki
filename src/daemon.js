@@ -51,6 +51,7 @@ import { RUN_PHASES, classifyErrorReason } from './lib/runPhase.js';
 import { collectProblemHeartbeat, COLLECT_LOGGED_OUT } from './lib/collectState.js';
 import { confirm } from './prompts.js';
 import { parseDaemonArgs, buildReviewChildArgs } from './lib/daemonArgs.js';
+import { loadThreadCache, saveThreadCache } from './lib/threadCache.js';
 
 // Путь к review.js — дочерний процесс apply-прогона.
 const REVIEW_JS = path.join(rootDir, 'src', 'review.js');
@@ -61,6 +62,9 @@ const DEFAULT_DEEPSEEK_MODEL = 'deepseek-chat';
 
 // STOP-файл демона (отдельный от ralph/STOP).
 const DAEMON_STOP_FILE = path.join(rootDir, 'DAEMON_STOP');
+
+// Кросс-прогонный кэш обработанных тредов сообщений (M32) — рядом со score/applied-кэшами.
+const THREAD_CACHE_PATH = path.join(rootDir, 'data', 'message-threads-cache.json');
 
 // ---------------------------------------------------------------------------
 // Вспомогательные функции
@@ -184,6 +188,10 @@ export async function runMessagesPass(opts, report, tracker) {
 
   for (const account of opts.accounts) {
     let browser;
+    // M32: кросс-прогонный кэш тредов. Загружаем до прохода, сохраняем в finally (даже при
+    // ошибке — частичный прогресс не теряется). Записи неймспейснуты по account+chatId,
+    // saveThreadCache сливает с диском (параллельный аккаунт не затирается).
+    const threadCache = await loadThreadCache(THREAD_CACHE_PATH);
     try {
       // Хартбит старта шага: панель управления (M11) видит, что поллинг сообщений идёт.
       await writeHeartbeatFile(account, {
@@ -231,6 +239,7 @@ export async function runMessagesPass(opts, report, tracker) {
         includeRead: opts.replyRead,
         deepSeekContext,
         tracker,
+        threadCache,
         confirmFn,
       };
 
@@ -304,6 +313,8 @@ export async function runMessagesPass(opts, report, tracker) {
         ts: new Date(),
       }).catch(() => {});
     } finally {
+      // M32: сохраняем кэш тредов на всех путях (merge-save — параллельный аккаунт не теряется).
+      await saveThreadCache(THREAD_CACHE_PATH, threadCache).catch(() => {});
       // Браузер закрываем на всех путях.
       if (browser) {
         await browser.close().catch(() => {});

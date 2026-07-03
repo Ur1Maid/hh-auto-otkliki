@@ -28,6 +28,7 @@ import { randomDelayMs } from './lib/pacing.js';
 import { withTimeout } from './lib/withTimeout.js';
 import { detectCollectProblem, COLLECT_LOGGED_OUT } from './lib/collectState.js';
 import { nextScrollDecision } from './lib/threadScrollPlan.js';
+import { threadKey, markThreadSeen, shouldSkipCachedThread } from './lib/threadCache.js';
 import {
   isThreadContentReady,
   CHAT_LAYOUT_READY_TIMEOUT_MS,
@@ -241,6 +242,7 @@ export async function readThread(frame) {
  *     salary?: string,
  *   },
  *   tracker?: { has(id: string|number): boolean, add(id: string|number): void },
+ *   threadCache?: object|null,
  *   confirmFn?: (preview: string) => Promise<boolean>,
  * }} opts
  * @returns {Promise<{ processed: number, replied: number, skipped: number, manual: number, errors: number, chatFound: boolean }>}
@@ -261,6 +263,10 @@ export async function processUnread(page, opts = {}) {
     // быстрее и человекоподобнее; пауза только при sent===true (в dry-run пауз нет).
     minDelayMs = 500,
     maxDelayMs = 3000,
+    // Кросс-прогонный кэш обработанных тредов (M32). null → поведение как раньше (каждый
+    // тред открывается). Объект → тред, уже доведённый до терминала на прошлом прогоне и без
+    // новой активности в списке (unread=false), НЕ переоткрывается. Гейт — shouldSkipCachedThread.
+    threadCache = null,
   } = opts;
 
   // Используем переданный трекер или создаём локальный для этой сессии.
@@ -335,13 +341,37 @@ export async function processUnread(page, opts = {}) {
   let manual = 0;
   let errors = 0;
 
+  // M32 timing: замер открытия+чтения реально открытых тредов (pt1). performance.now()
+  // — это flow-слой (не чистый хелпер, тестами не покрывается), поэтому wall-clock здесь ок.
+  const passStart = performance.now();
+  let openedCount = 0;
+  let cachedSkips = 0;
+  let openReadMs = 0;
+
   // 3. Обходим выбранные треды через runIsolated — один сбой не роняет остальные.
   const threadResults = await runIsolated(targets, async (thread, index) => {
     const { chatId } = thread;
+    const tKey = threadCache ? threadKey(account, chatId) : '';
+    // Довести тред до терминала: пометить и в сессионном трекере, и в кросс-прогонном кэше.
+    // При threadCache=null / пустом tKey markThreadSeen — безопасный no-op (поведение как раньше).
+    const markSeen = () => {
+      tracker.add(chatId);
+      markThreadSeen(threadCache, tKey, new Date().toISOString());
+    };
 
     // a. Идемпотентность: уже обработан в этой сессии.
     if (tracker.has(chatId)) {
       skipped++;
+      return;
+    }
+
+    // a2. Кросс-прогонный кэш (M32): тред уже доведён до терминала на прошлом прогоне И
+    //     список НЕ показывает новой активности (unread=false) → не переоткрываем. Гейт
+    //     shouldSkipCachedThread гарантирует: любое новое письмо работодателя (unread=true)
+    //     → не пропускаем. Пропуск реального письма исключён (см. threadCache.js инвариант).
+    if (tKey && shouldSkipCachedThread(threadCache, tKey, thread)) {
+      skipped++;
+      cachedSkips++;
       return;
     }
 
@@ -350,6 +380,7 @@ export async function processUnread(page, opts = {}) {
     console.log(`[messages] ${logPrefix}Тред ${index + 1}/${total} (${chatId}): открываю…`);
 
     // b. Открываем тред кликом по ячейке (resilient: игнорируем ошибку клика).
+    const openStart = performance.now();
     await frame
       .locator(`[data-qa="chatik-open-chat-${chatId}"]`)
       .click()
@@ -357,6 +388,7 @@ export async function processUnread(page, opts = {}) {
 
     // Тред реально открыт и осматривается → засчитываем как processed (единообразно).
     processed++;
+    openedCount++;
 
     // c. Читаем сообщения открытого треда с коротким поллингом ГОТОВНОСТИ вместо
     //    слепого сна: как только readThread вернул непустой тред — продолжаем
@@ -372,20 +404,26 @@ export async function processUnread(page, opts = {}) {
       messages = await readThread(frame);
     }
 
+    // M32 timing (pt1): сколько заняло открытие+чтение этого треда — источник правды
+    // по «вечности между переключением». chatId — id чата, не PII.
+    const dtOpenRead = performance.now() - openStart;
+    openReadMs += dtOpenRead;
+    console.log(`[messages] [timing] ${logPrefix}тред ${chatId}: открытие+чтение ${Math.round(dtOpenRead)}мс`);
+
     // d. Политика ответа.
     const decision = decideReply(messages);
 
     if (decision.action === 'skip') {
       skipped++;
-      tracker.add(chatId); // Помечаем чтобы не пере-сканировать в этой сессии.
+      markSeen(); // Помечаем чтобы не пере-сканировать в этой сессии и на следующих прогонах.
       console.log(`[messages] ${logPrefix}Тред ${chatId}: пропуск (${decision.reason})`);
       return;
     }
 
     if (decision.action === 'manual') {
       manual++;
-      // Трекаем, чтобы за сессию не пере-открывать этот тред каждую итерацию поллинга.
-      tracker.add(chatId);
+      // Трекаем, чтобы не пере-открывать этот тред (за сессию и на следующих прогонах).
+      markSeen();
       // Не логируем текст письма работодателя (privacy).
       console.log(`[messages] Тред ${chatId}: нужна ручная обработка (${decision.reason})`);
       return;
@@ -417,7 +455,7 @@ export async function processUnread(page, opts = {}) {
       if (gen.status !== 'ok') {
         manual++;
         // Трекаем: иначе каждый поллинг будет заново тратить токены DeepSeek на тот же тред.
-        tracker.add(chatId);
+        markSeen();
         console.log(`[messages] Тред ${chatId}: нет авто-ответа (${gen.status}${gen.reason ? ': ' + gen.reason : ''}), нужна ручная обработка`);
         return;
       }
@@ -441,9 +479,9 @@ export async function processUnread(page, opts = {}) {
       if (sendResult.sent) {
         replied++;
         console.log(`[messages] ${logPrefix}Тред ${chatId}: ответ отправлен`);
-        // HANDSHAKE: tracker.add ТОЛЬКО после успешной отправки (dry-run/not-confirmed
+        // HANDSHAKE: помечаем seen ТОЛЬКО после успешной отправки (dry-run/not-confirmed
         // НЕ трекаются — поздний реальный прогон сможет отправить).
-        tracker.add(chatId);
+        markSeen();
         // Анти-бот: человеческая пауза после реального ответа (sent=true ⇒ не dry-run).
         const waitMs = randomDelayMs(minDelayMs, maxDelayMs);
         if (waitMs > 0) await page.waitForTimeout(waitMs).catch(() => {});
@@ -457,6 +495,16 @@ export async function processUnread(page, opts = {}) {
 
   // Считаем ошибки из runIsolated (треды, у которых выбросило необработанное исключение).
   errors = threadResults.failed;
+
+  // M32 timing (pt1): сводка пасса — реальные числа для замера «долго/вечность». cachedSkips
+  // растёт только когда передан threadCache (кросс-прогонный кэш экономит открытия).
+  const passSec = (performance.now() - passStart) / 1000;
+  const avg = openedCount ? Math.round(openReadMs / openedCount) : 0;
+  console.log(
+    `[messages] [timing] ${logPrefix}пасс: ${total} тредов за ${passSec.toFixed(1)}с — ` +
+    `открыто ${openedCount}, из кэша ${cachedSkips}` +
+    (openedCount ? `, среднее ${avg}мс/открытый` : '')
+  );
 
   // chatFound=true → исход различает «нет новых» (processed=0) и «обработано» (M18.5).
   return { processed, replied, skipped, manual, errors, chatFound: true };
