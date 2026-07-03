@@ -104,7 +104,6 @@ export function Tasks() {
 
   return (
     <section>
-      <h2>Управление</h2>
       <Card title="Поиск для «Отклики»">
         <div style={searchRowStyle}>
           <TextField label="Текст поиска" value={text} onInput={setText} placeholder="text (напр. DevOps)" />

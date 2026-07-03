@@ -157,7 +157,6 @@ export function Live() {
 
   return (
     <section>
-      <h2>Сейчас</h2>
       <Card title="Ресурсы">
         <p>{resTxt + tokTxt}</p>
       </Card>

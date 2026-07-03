@@ -210,7 +210,6 @@ export function Accounts() {
   if ((!Array.isArray(accList) || accList.length === 0) && liveSnap === null) {
     return (
       <section class="view accounts">
-        <h2>Аккаунты</h2>
         <Card title="Загрузка данных">
           <Skeleton lines={4} />
         </Card>
@@ -225,7 +224,6 @@ export function Accounts() {
   if (names.length === 0) {
     return (
       <section class="view accounts">
-        <h2>Аккаунты</h2>
         <EmptyState icon="⊘" title="Аккаунтов нет" hint="добавьте аккаунт в config/accounts/ и сохраните сессию" />
       </section>
     );
@@ -233,8 +231,6 @@ export function Accounts() {
 
   return (
     <section class="view accounts">
-      <h2>Аккаунты</h2>
-
       {/* Инлайн-стили ниже — временная раскладка: ветка не владеет CSS; переезд в .accounts-* при интеграции M26. */}
       <div class="accounts-list" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {names.map((name) => (

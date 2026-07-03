@@ -66,8 +66,6 @@ export function Settings() {
 
   return (
     <section class="view settings">
-      <h2>Настройки</h2>
-
       {/* Инлайн-стили ниже — временная раскладка: ветка не владеет CSS; переезд в .settings-* при интеграции M26. */}
       <div class="settings-list" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         <Card title="Внешний вид">

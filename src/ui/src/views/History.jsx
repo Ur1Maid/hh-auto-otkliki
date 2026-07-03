@@ -113,7 +113,6 @@ export function History() {
   if (!m) {
     return (
       <section>
-        <h2>История</h2>
         <EmptyState title="Метрики ещё не загружены" hint="Данные истории появятся после первого прогона.">
           {refreshBtn}
         </EmptyState>
@@ -130,7 +129,6 @@ export function History() {
   return (
     <section>
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-        <h2>История</h2>
         <span style={{ color: 'var(--fg-muted)', fontSize: '12px' }}>
           {'обновлено ' + new Date(m.generatedAt).toLocaleString('ru')}
         </span>

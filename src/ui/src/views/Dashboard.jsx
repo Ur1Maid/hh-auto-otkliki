@@ -81,7 +81,6 @@ export function Dashboard() {
   if (m === null && v === null) {
     return (
       <section class="view dash">
-        <h2>Обзор</h2>
         <Card title="Загрузка данных">
           <Skeleton lines={4} />
         </Card>
@@ -102,8 +101,6 @@ export function Dashboard() {
 
   return (
     <section class="view dash">
-      <h2>Обзор</h2>
-
       <div class="dash-kpis" style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
         <StatCard
           label="Откликов сегодня"

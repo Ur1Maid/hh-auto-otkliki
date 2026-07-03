@@ -167,7 +167,6 @@ export function Onboarding() {
   if ((!Array.isArray(accList) || accList.length === 0) && liveSnap === null) {
     return (
       <section class="view onboarding">
-        <h2>Вход</h2>
         <Card title="Загрузка данных">
           <Skeleton lines={4} />
         </Card>
@@ -180,7 +179,6 @@ export function Onboarding() {
   if (names.length === 0) {
     return (
       <section class="view onboarding">
-        <h2>Вход</h2>
         <div class="onboarding-list" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           <EmptyState
             icon="⊘"
@@ -205,8 +203,6 @@ export function Onboarding() {
 
   return (
     <section class="view onboarding">
-      <h2>Вход</h2>
-
       {/* Инлайн-стили ниже — временная раскладка: ветка не владеет CSS; переезд в .onboarding-* при интеграции M26. */}
       <div class="onboarding-list" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {loggedOut.length > 0 && (
