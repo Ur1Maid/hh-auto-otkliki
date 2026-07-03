@@ -15,9 +15,9 @@ import * as api from '../api.js';
 import { pushToast } from '../state/toasts.js';
 
 // Инлайн — только геометрия (конвенция примитивов M22.6); цвета — токены/классы.
-const alertRowStyle = { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' };
-const statGridStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '12px' };
-const chartGridStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '12px' };
+const alertRowStyle = { display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', marginBottom: 'var(--sp-2)', flexWrap: 'wrap' };
+const statGridStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 'var(--sp-5)' };
+const chartGridStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 'var(--sp-5)' };
 
 /** Цвета графиков из дизайн-токенов (без хардкода hex, frontend.md) — семантический паритет
  * через канон design/tokens.css: --info/--success/--warning/--danger/--accent/--fg-muted/--fg.
@@ -113,7 +113,6 @@ export function History() {
   if (!m) {
     return (
       <section>
-        <h2>История</h2>
         <EmptyState title="Метрики ещё не загружены" hint="Данные истории появятся после первого прогона.">
           {refreshBtn}
         </EmptyState>
@@ -129,8 +128,7 @@ export function History() {
 
   return (
     <section>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-        <h2>История</h2>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-3)', flexWrap: 'wrap' }}>
         <span style={{ color: 'var(--fg-muted)', fontSize: '12px' }}>
           {'обновлено ' + new Date(m.generatedAt).toLocaleString('ru')}
         </span>

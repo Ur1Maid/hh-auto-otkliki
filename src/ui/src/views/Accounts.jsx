@@ -134,8 +134,8 @@ function AccountCard({ name, entry, accountTasks, stats }) {
 
   return (
     <Card title={name}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' }}>
+        <div style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'baseline', flexWrap: 'wrap' }}>
           <StatusDot state={liveness} label={LIVENESS_LABEL[liveness] || 'простой'} />
           <span>{entry ? entry.phaseLabel : ''}</span>
           {liveness === 'logged_out' ? (
@@ -156,7 +156,7 @@ function AccountCard({ name, entry, accountTasks, stats }) {
         </div>
 
         {accountTasks.length > 0 && (
-          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 'var(--sp-2)', flexWrap: 'wrap' }}>
             {accountTasks.map((t) => (
               <Badge key={t.task} kind="info">{TASK_LABEL[t.task] || t.task}</Badge>
             ))}
@@ -164,13 +164,13 @@ function AccountCard({ name, entry, accountTasks, stats }) {
         )}
 
         {/* Поля поиска для откликов (без них пул пуст). Сообщения/резюме запроса не требуют. */}
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end' }}>
+        <div style={{ display: 'flex', gap: 'var(--sp-2)', flexWrap: 'wrap', alignItems: 'flex-end' }}>
           <TextField label="Текст поиска" value={text} onInput={setText} placeholder="напр. DevOps" />
           <NumberField label="Регион (1 = Москва)" value={area} onInput={setArea} min={0} placeholder="area" />
           <NumberField label="Лимит откликов" value={limit} onInput={setLimit} min={1} placeholder="limit" />
         </div>
 
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 'var(--sp-2)', flexWrap: 'wrap' }}>
           <Button
             variant="primary"
             disabled={pipelineAllRunning}
@@ -210,7 +210,6 @@ export function Accounts() {
   if ((!Array.isArray(accList) || accList.length === 0) && liveSnap === null) {
     return (
       <section class="view accounts">
-        <h2>Аккаунты</h2>
         <Card title="Загрузка данных">
           <Skeleton lines={4} />
         </Card>
@@ -225,7 +224,6 @@ export function Accounts() {
   if (names.length === 0) {
     return (
       <section class="view accounts">
-        <h2>Аккаунты</h2>
         <EmptyState icon="⊘" title="Аккаунтов нет" hint="добавьте аккаунт в config/accounts/ и сохраните сессию" />
       </section>
     );
@@ -233,10 +231,8 @@ export function Accounts() {
 
   return (
     <section class="view accounts">
-      <h2>Аккаунты</h2>
-
       {/* Инлайн-стили ниже — временная раскладка: ветка не владеет CSS; переезд в .accounts-* при интеграции M26. */}
-      <div class="accounts-list" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div class="accounts-list" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
         {names.map((name) => (
           <AccountCard
             key={name}

@@ -53,7 +53,7 @@ async function stopAllTasks() {
 /** Строка read-only настройки: подпись + значение (дефолт из кода). */
 function ReadOnlyRow({ label, value }) {
   return (
-    <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'baseline', flexWrap: 'wrap' }}>
       <span>{label}:</span>
       <strong>{value}</strong>
     </div>
@@ -66,10 +66,8 @@ export function Settings() {
 
   return (
     <section class="view settings">
-      <h2>Настройки</h2>
-
       {/* Инлайн-стили ниже — временная раскладка: ветка не владеет CSS; переезд в .settings-* при интеграции M26. */}
-      <div class="settings-list" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div class="settings-list" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
         <Card title="Внешний вид">
           <Toggle
             checked={theme.value === 'light'}
@@ -79,7 +77,7 @@ export function Settings() {
         </Card>
 
         <Card title="Задачи">
-          <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'center', flexWrap: 'wrap' }}>
             <Button variant="danger" disabled={runningCount === 0} onClick={() => stopAllTasks()}>
               Стоп всех задач
             </Button>
@@ -88,8 +86,8 @@ export function Settings() {
         </Card>
 
         <Card title="Автозапуск">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' }}>
+            <div style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'baseline', flexWrap: 'wrap' }}>
               <span>Запускать при старте системы</span>
               <Badge kind="neutral">управляется из трея</Badge>
             </div>
@@ -101,7 +99,7 @@ export function Settings() {
         </Card>
 
         <Card title="Планировщик и пороги (read-only)">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' }}>
             {/* Значения — дефолты бэкенда: schedule.js WORK_START_HOUR/WORK_END_HOUR,
                 heartbeat.js DEFAULT_STALE_THRESHOLD_MS, alerts.js DEFAULT_THRESHOLDS. */}
             <ReadOnlyRow label="Рабочие часы (МСК)" value="09:00–18:00" />

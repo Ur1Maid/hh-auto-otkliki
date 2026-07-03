@@ -71,9 +71,9 @@ async function loginDone(acc) {
 }
 
 // Инлайн — только геометрия строк (конвенция примитивов M22.6); цвета — классы/токены.
-const rowStyle = { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px', flexWrap: 'wrap' };
+const rowStyle = { display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', marginBottom: 'var(--sp-2)', flexWrap: 'wrap' };
 const rowLabelStyle = { minWidth: '90px', fontSize: '13px' };
-const searchRowStyle = { display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'flex-end' };
+const searchRowStyle = { display: 'flex', gap: 'var(--sp-3)', flexWrap: 'wrap', alignItems: 'flex-end' };
 
 /** Статус строки задачи: LIVE (·pid) / остановлено / простаивает — как ctl-status в app.js. */
 function statusBadge(run, stoppedFlag, runningText) {
@@ -104,7 +104,6 @@ export function Tasks() {
 
   return (
     <section>
-      <h2>Управление</h2>
       <Card title="Поиск для «Отклики»">
         <div style={searchRowStyle}>
           <TextField label="Текст поиска" value={text} onInput={setText} placeholder="text (напр. DevOps)" />
@@ -116,7 +115,7 @@ export function Tasks() {
         <EmptyState title="Аккаунтов не найдено" hint="Добавьте аккаунт в config/accounts/." />
       ) : (
         accList.map((acc) => (
-          <div key={acc} id={accCtlId(acc)} style={{ marginTop: '12px' }}>
+          <div key={acc} id={accCtlId(acc)} style={{ marginTop: 'var(--sp-3)' }}>
             <Card title={acc}>
               {TASKS.map((tk) => {
                 const key = acc + '\0' + tk;

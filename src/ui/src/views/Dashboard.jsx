@@ -81,7 +81,6 @@ export function Dashboard() {
   if (m === null && v === null) {
     return (
       <section class="view dash">
-        <h2>Обзор</h2>
         <Card title="Загрузка данных">
           <Skeleton lines={4} />
         </Card>
@@ -102,9 +101,7 @@ export function Dashboard() {
 
   return (
     <section class="view dash">
-      <h2>Обзор</h2>
-
-      <div class="dash-kpis" style={{ display: 'flex', flexWrap: 'wrap', gap: '12px' }}>
+      <div class="dash-kpis" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-5)' }}>
         <StatCard
           label="Откликов сегодня"
           value={m ? String(appliedToday) : '—'}
@@ -133,18 +130,18 @@ export function Dashboard() {
       </div>
 
       {/* Инлайн-стили ниже — временная раскладка: ветка не владеет CSS; переезд в .dash-* при интеграции M26. */}
-      <div class="dash-cols" style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'flex-start', marginTop: '12px' }}>
+      <div class="dash-cols" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-5)', alignItems: 'flex-start', marginTop: 'var(--sp-5)' }}>
         <div style={{ flex: '1 1 320px', minWidth: '320px' }}>
           <Card title="Живая активность">
             {feed.length === 0 ? (
               <EmptyState icon="·" title="Пока тихо" hint="события появятся после запуска задач" />
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' }}>
                 {feed.map((e, i) => {
                   const meta = eventMeta(e.status);
                   // Стабильный ключ, чтобы live-пуш не переиспользовал чужие строки; без `at` — индекс.
                   return (
-                    <div key={`${e.account}|${e.at || 'i' + i}|${e.status}`} class="dash-feed-row" style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
+                    <div key={`${e.account}|${e.at || 'i' + i}|${e.status}`} class="dash-feed-row" style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'baseline', flexWrap: 'wrap' }}>
                       <span class="dash-feed-when">{fmtWhen(e.at)}</span>
                       <strong>{e.account}</strong>
                       <Badge kind={meta.kind}>{meta.label}</Badge>
@@ -161,11 +158,11 @@ export function Dashboard() {
             {healthAccounts.length === 0 ? (
               <EmptyState icon="⊘" title="Нет данных об аккаунтах" hint="добавьте аккаунт в config/accounts/ и запустите задачу" />
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' }}>
                 {healthAccounts.map((a) => {
                   const stats = m?.responses?.byAccount?.[a.account];
                   return (
-                    <div key={a.account} class="dash-health-row" style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
+                    <div key={a.account} class="dash-health-row" style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'baseline', flexWrap: 'wrap' }}>
                       <StatusDot state={a.liveness} label={a.account} />
                       <span>{LIVENESS_LABEL[a.liveness] || 'простой'}</span>
                       <span class="dash-health-phase">{a.phaseLabel}</span>

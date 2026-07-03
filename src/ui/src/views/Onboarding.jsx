@@ -53,7 +53,7 @@ async function handleCreateAccount() {
 function AddAccountCard() {
   return (
     <Card title="Добавить аккаунт">
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
         <p style={{ margin: 0 }}>
           Заведите аккаунт: имя (латиницей), ваше резюме и зарплатные ожидания. После создания
           нажмите «Войти» ниже и войдите в hh.ru.
@@ -167,7 +167,6 @@ export function Onboarding() {
   if ((!Array.isArray(accList) || accList.length === 0) && liveSnap === null) {
     return (
       <section class="view onboarding">
-        <h2>Вход</h2>
         <Card title="Загрузка данных">
           <Skeleton lines={4} />
         </Card>
@@ -180,8 +179,7 @@ export function Onboarding() {
   if (names.length === 0) {
     return (
       <section class="view onboarding">
-        <h2>Вход</h2>
-        <div class="onboarding-list" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div class="onboarding-list" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
           <EmptyState
             icon="⊘"
             title="Аккаунтов нет"
@@ -205,14 +203,12 @@ export function Onboarding() {
 
   return (
     <section class="view onboarding">
-      <h2>Вход</h2>
-
       {/* Инлайн-стили ниже — временная раскладка: ветка не владеет CSS; переезд в .onboarding-* при интеграции M26. */}
-      <div class="onboarding-list" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+      <div class="onboarding-list" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
         {loggedOut.length > 0 && (
           <Card title="Требуют входа">
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' }}>
+              <div style={{ display: 'flex', gap: 'var(--sp-2)', flexWrap: 'wrap' }}>
                 {loggedOut.map((name) => (
                   <Badge key={name} kind="danger">{name}</Badge>
                 ))}
@@ -223,7 +219,7 @@ export function Onboarding() {
         )}
 
         <Card title="Вход в hh.ru">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
             <Select
               label="Аккаунт"
               value={selected}
@@ -234,13 +230,13 @@ export function Onboarding() {
               }}
             />
 
-            <div style={{ display: 'flex', gap: '8px', alignItems: 'baseline', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'baseline', flexWrap: 'wrap' }}>
               <StatusDot state={liveness} label={LIVENESS_LABEL[liveness] || 'простой'} />
               {liveness === 'logged_out' && <Badge kind="danger">разлогин</Badge>}
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', opacity: step === 1 ? 1 : 0.6 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)', opacity: step === 1 ? 1 : 0.6 }}>
                 <div style={{ fontWeight: step === 1 ? 'bold' : 'normal' }}>1. Войти</div>
                 <p style={{ margin: 0 }}>Откроется отдельное окно браузера с формой входа hh.ru.</p>
                 <div>
@@ -250,20 +246,20 @@ export function Onboarding() {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', opacity: step === 2 ? 1 : 0.6 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)', opacity: step === 2 ? 1 : 0.6 }}>
                 <div style={{ fontWeight: step === 2 ? 'bold' : 'normal' }}>2. hh.ru</div>
                 <p style={{ margin: 0 }}>
                   В открывшемся окне войдите в аккаунт (логин, пароль, код). Не закрывайте окно сами.
                 </p>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', opacity: step === 3 ? 1 : 0.6 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)', opacity: step === 3 ? 1 : 0.6 }}>
                 <div style={{ fontWeight: step === 3 ? 'bold' : 'normal' }}>3. Готово</div>
                 <p style={{ margin: 0 }}>
                   Когда вход выполнен, нажмите «Готово» — сессия сохранится, окно закроется.
                 </p>
                 {/* step===3 гасит кнопки и в окно (~1с), пока login-задача ещё не пропала из опроса tasks. */}
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', gap: 'var(--sp-2)', flexWrap: 'wrap' }}>
                   <Button
                     variant="primary"
                     disabled={!loginRunning || step === 3}
@@ -281,7 +277,7 @@ export function Onboarding() {
             </div>
 
             {step === 3 && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' }}>
                 <div>
                   <Badge kind="success">вход сохранён</Badge>
                 </div>

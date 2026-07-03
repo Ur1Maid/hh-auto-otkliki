@@ -135,8 +135,8 @@ function goLogin(acc) {
 }
 
 // Инлайн — только геометрия строк (конвенция примитивов M22.6); цвета — классы/токены.
-const rowStyle = { display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' };
-const chartRowStyle = { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' };
+const rowStyle = { display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', marginBottom: 'var(--sp-3)', flexWrap: 'wrap' };
+const chartRowStyle = { display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', flexWrap: 'wrap' };
 
 export function Live() {
   const v = live.value;
@@ -157,7 +157,6 @@ export function Live() {
 
   return (
     <section>
-      <h2>Сейчас</h2>
       <Card title="Ресурсы">
         <p>{resTxt + tokTxt}</p>
       </Card>
@@ -171,7 +170,7 @@ export function Live() {
             const c = a.counts;
             const showChart = !!(c && (c.sent || c.skipped || c.alreadyApplied || c.errors));
             return (
-              <div key={a.account + '\0' + (a.task || 'idle')} style={{ marginBottom: '16px' }}>
+              <div key={a.account + '\0' + (a.task || 'idle')} style={{ marginBottom: 'var(--sp-4)' }}>
                 <div style={rowStyle}>
                   <StatusDot state={liveState} />
                   <span>{a.account}</span>

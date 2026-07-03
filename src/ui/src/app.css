@@ -24,15 +24,50 @@
   flex-direction: column;
   background: var(--bg-surface);
   border-right: 1px solid var(--border);
+  transition: width var(--dur) var(--ease);
+}
+
+/* Шапка сайдбара: бренд + кнопка-шеврон сворачивания (M34.2) */
+.sidebar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
 }
 
 /* TURA: бренд — жирный uppercase-знак с широкой разрядкой */
 .sidebar-brand {
-  padding: var(--sp-4);
   font-weight: var(--fw-bold);
   font-size: var(--fs-md);
   text-transform: uppercase;
   letter-spacing: var(--ls-wider);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+/* Кнопка сворачивания — ghost-иконка; шеврон разворачивается на 180° в свёрнутом рейле */
+.sidebar-toggle {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--sp-1);
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.sidebar-toggle:hover {
+  color: var(--fg);
+  background: var(--bg-inset);
+}
+
+.sidebar-toggle svg {
+  transition: transform var(--dur) var(--ease);
 }
 
 .sidebar-nav {
@@ -44,6 +79,9 @@
 
 /* TURA: пункты навигации — мелкие uppercase с разрядкой (как PROJECTS / CONTACT) */
 .nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-3);
   border-radius: var(--r-sm);
   color: var(--fg-muted);
@@ -52,6 +90,15 @@
   text-transform: uppercase;
   letter-spacing: 0.12em;
   transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.nav-item__icon {
+  flex-shrink: 0;
+}
+
+.nav-item__label {
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .nav-item:hover {
@@ -68,6 +115,34 @@
   padding: var(--sp-3) var(--sp-4);
   color: var(--fg-subtle);
   font-size: var(--fs-xs);
+}
+
+/* Свёрнутый рейл (M34.2): узкая полоса с центрованными иконками; подписи/бренд/футер скрыты,
+ * подсказку несёт title= каждого пункта. Ширина анимируется через transition на .sidebar. */
+.shell--collapsed .sidebar {
+  width: 56px;
+}
+
+.shell--collapsed .sidebar-brand,
+.shell--collapsed .nav-item__label,
+.shell--collapsed .sidebar-foot {
+  display: none;
+}
+
+.shell--collapsed .sidebar-head {
+  justify-content: center;
+  padding-left: var(--sp-2);
+  padding-right: var(--sp-2);
+}
+
+.shell--collapsed .nav-item {
+  justify-content: center;
+  padding-left: var(--sp-2);
+  padding-right: var(--sp-2);
+}
+
+.shell--collapsed .sidebar-toggle svg {
+  transform: rotate(180deg);
 }
 
 .main {
@@ -134,6 +209,27 @@
 
   .sidebar-foot {
     display: none;
+  }
+
+  /* На узком окне сайдбар — верхняя полоса; сворачивание в рейл выключено (M34.2). */
+  .sidebar-toggle {
+    display: none;
+  }
+
+  .shell--collapsed .sidebar {
+    width: 100%;
+  }
+
+  .shell--collapsed .sidebar-brand {
+    display: block;
+  }
+
+  .shell--collapsed .nav-item__label {
+    display: inline;
+  }
+
+  .shell--collapsed .nav-item {
+    justify-content: flex-start;
   }
 
   .content {
