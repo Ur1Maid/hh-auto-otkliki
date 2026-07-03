@@ -189,3 +189,36 @@ EVIDENCE (замер): пасс открывает каждый из ~228 тре
 - [x] (Mp2) Playwright в упаковке — системный Chrome: `HH_BROWSER_CHANNEL='chrome'` по умолчанию при `isPackaged` (уважая явный); понятная ошибка launch, если браузера нет. Требование: установленный Chrome/Edge.
 - [x] (Mp4) Рабочий рантайм в упаковке: `asar:false` (ванильный Node spawn не читает asar → `rootDir` = папка на диске); убраны rootDir-протечки записи (`.env`→`envPath`/userData, `THREAD_CACHE`→`dataDir`, `DAEMON_STOP`→`stateRoot`). Проверено: `resources/app/src/{daemon,review,login}.js` на диске, `node_modules/playwright` на месте. lint(backend) чист, npm test 1408/1408.
 - [x] (Mp5) Приёмка + доки: README-секция «Сборка десктоп-приложения (.exe)» (userData/.env/Chrome/asar/автозапуск); автозапуск использует установленный exe (правка не нужна). ГРАНИЦА ЧЕСТНОСТИ: полный GUI-smoke упакованного exe (окно/логин/dry-run на чистом профиле) НЕ выполнен — Electron-GUI не стартует из этой сессии (job-object); проверено структурно (сборка + раскладка файлов + node --check + тесты).
+
+**Блок M33–M34 — оконный хром + каркас рендерера (волна 3, параллельные 🔀 SPLIT-ветки).**
+Заказ оператора (2026-07-04): кастомный титлбар, задвигающийся сайдбар, иконки, иконка
+приложения (таскбар+трей), дедуп заголовков, аудит отступов. Референсы: стиль TURA
+(скилл `tmp-minimalist-style`), сайдбар-рейл как в Reagle-дашборде (скрин у оператора).
+Обе ветки стартуют от `ralph/auto` (f1419ba, уже с TURA-токенами). **Инварианты блока:**
+рантайм-зависимости НЕ растут (иконки/шрифты — НИКАКИХ пакетов и webfonts: только inline-SVG
+`currentColor` и системный шрифт-стек; бандл держать минимальным); CSP строгий; preload — только
+именованные методы; `npm test` зелёный на каждой задаче; обе темы живы. UI-acceptance =
+`ui:build` проходит + `npm run electron` открывает окно + визуальная проверка (research-first).
+Скиллы tmp-* (TMP-FRONTEND) обязательны к прочтению на каждой UI-задаче.
+
+## M33 — Оконный хром: кастомный титлбар + иконка приложения + трей 🔀 SPLIT→ralph/ui-chrome
+Волна 3. **Владеет:** `src/electron-main.js`, `src/preload.cjs`, `src/ui/src/main.jsx`,
+`src/ui/src/components/Titlebar.jsx` (новый), `src/ui/src/titlebar.css` (новый), `build/**`
+(иконки + генератор), `electron-builder.yml`, `ralph/PROGRESS-UI-chrome.md`. **Не трогать:**
+`AppShell.jsx`, `app.css`, `views/**`, `design/*.css`, бэкенд `src/lib/**`.
+- [ ] (M33.1) Frameless-окно: `BrowserWindow({ frame: false })`, `Menu.setApplicationMenu(null)` (убрать File/Edit/View/Window), IPC `win:minimize`/`win:maximize-toggle`/`win:close` через `ipcMain.handle` + узкие методы в preload (`contextBridge`, без raw ipcRenderer). Жизненный цикл задач (M29) не ломать: close = прежнее поведение quit. — Acceptance: `node --check` main+preload; `npm run electron` открывает окно без системной рамки и меню.
+- [ ] (M33.2) `Titlebar.jsx` + `titlebar.css`: полоса 36–40px, `-webkit-app-region: drag` (кнопки и интерактив — `no-drag`), бренд «HH-AUTO-OTKLIKI» uppercase с разрядкой (стиль TURA, токены), справа кнопки − □ × как inline-SVG 10–12px `currentColor`, hover ×-кнопки — `--danger`. Монтаж в `main.jsx` НАД AppShell (AppShell не трогать). — Acceptance: ui:build зелёный; окно таскается за титлбар; кнопки работают; обе темы.
+- [ ] (M33.3) Иконка приложения без новых зависимостей: `build/gen-icon.mjs` (чистый Node: `node:zlib` deflate + ручная сборка PNG-чанков) генерит `build/icon.png` 256×256 и `build/tray-16.png`/`build/tray-32.png` — монохром TURA: почти-чёрная скруглённая плита, белый жирный знак «HH». В `electron-builder.yml` → `win.icon: build/icon.png`; `BrowserWindow({ icon })` для таскбара в dev. — Acceptance: PNG валидны (скрипт-проверка размеров парсом IHDR), `npm run dist:dir` собирается с иконкой; тест на генератор не нужен (одноразовый скрипт), но `node build/gen-icon.mjs` идемпотентен.
+- [ ] (M33.4) Трей: `new Tray(build/tray-16.png)` (retina — 32), контекст-меню «Показать панель» (show+focus) / «Выход» (прежний quit-путь M29 — процессы не сиротить), tooltip «HH Auto-Otkliki», клик по иконке — показать окно. Сворачивание в трей по close НЕ вводить (поведение close не менять). — Acceptance: `npm run electron` — иконка в трее, меню работает; `node --check`.
+- [ ] (M33.5) Приёмка: `npm test` зелёный, `npm run dist:dir` собирает exe с иконкой, PROGRESS-UI-chrome.md заполнен; визуальный smoke обеих тем. Границу честности (если GUI-smoke из сессии невозможен) явно записать в PROGRESS.
+
+## M34 — Каркас рендерера: сайдбар-рейл + иконки + дедуп заголовков + отступы 🔀 SPLIT→ralph/ui-shell
+Волна 3. **Владеет:** `src/ui/src/components/AppShell.jsx`, `src/ui/src/components/icons.jsx`
+(новый), `src/ui/src/app.css`, `src/ui/src/views/**`, `ralph/PROGRESS-UI-shell.md`. **Не трогать:**
+`main.jsx`, `electron-main.js`, `preload.cjs`, `design/*.css` (токены/компоненты — общие),
+`components/primitives.jsx`, бэкенд.
+- [ ] (M34.1) `components/icons.jsx`: единый модуль inline-SVG иконок (viewBox 24, stroke `currentColor`, stroke-width 1.75, размер через проп, дефолт 18) — только НУЖНЫЕ: обзор/задачи/аккаунты/история/настройки/live-точка/старт/стоп/шеврон-collapse/внешняя-ссылка. Никаких икон-пакетов/шрифтов (CSP + бандл). — Acceptance: ui:build зелёный, прирост бандла ≤ 3KB gzip (сравнить размер до/после в PROGRESS).
+- [ ] (M34.2) Задвигающийся сайдбар: toggle-кнопка (шеврон) в шапке сайдбара; collapsed-режим — иконочный рейл ~56px (иконки по центру, подписи скрыты, `title=` подсказки), развёрнутый — иконка+подпись как сейчас; состояние в `localStorage` (`ui.sidebar`), плавный переход width `--dur`/`--ease`; на <720px — прежнее поведение (верхняя полоса). — Acceptance: ui:build; переключение живёт через перезапуск; обе темы; клавиатурно достижимо (кнопка — настоящий button).
+- [ ] (M34.3) Дедуп названия экрана: заголовок раздела показывает ТОЛЬКО topbar (`.topbar-title`); первые `.cui-card__title`, повторяющие название раздела (напр. «СЕЙЧАС» в Live), убрать/заменить содержательным лейблом подблока. Проверить все 7 вьюх. — Acceptance: ни в одной вьюхе card-title не дублирует topbar-title дословно; ui:build.
+- [ ] (M34.4) Аудит отступов: во всех вьюхах и app.css любые margin/padding/gap — только шкала `--sp-*` (никаких голых px вне токенов); сетки карточек — единый `gap: var(--sp-5)`; вертикальный ритм секций внутри вьюхи — `--sp-5`/`--sp-6`; у контента максимум `--sp-5` паддинг (уже есть) — проверить дыры на скринах оператора («не выставлены во многих местах»): карточка РЕСУРСЫ (текст прилипает к краям), стык АКТИВНОСТЬ. — Acceptance: grep по `views/**.jsx`+`app.css` не находит инлайн px-отступов вне токенов (кроме 1-2px бордеров/смещений); ui:build; визуальная проверка.
+- [ ] (M34.5) Приёмка: `npm test` зелёный, ui:build, обе темы, PROGRESS-UI-shell.md заполнен (с границей честности по GUI-smoke, если применимо).
