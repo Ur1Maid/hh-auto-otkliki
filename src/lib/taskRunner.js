@@ -1,4 +1,4 @@
-// src/lib/taskRunner.js — реестр запущенных задач панели управления (M11.8, обновлён M12.5, M19.5).
+// src/lib/taskRunner.js — реестр запущенных задач панели управления (M11.8, обновлён M12.5, M19.5, M29.2).
 //
 // Тонкая управляющая обёртка над чистым taskControl.js (buildTaskCommand/canStart):
 // спавнит `node src/daemon.js --task … --account … [--live]` (или src/login.js для login),
@@ -92,9 +92,15 @@ export function createTaskRunner(deps = {}) {
     const live = task !== 'login' && opts.live === true;
 
     // 2. Инвариант: одна задача данного типа на аккаунт. Та же пара → 409.
-    if (!canStart(runningEntries(), account, task)) {
+    // M29.2: слот (account, task) резервируется СИНХРОННО до spawn — атомарная
+    // проверка-и-вставка в Map закрывает гонку check→spawn: второй быстрый `dash:start`
+    // той же пары видит занятый слот ещё до того, как первый успел заспавнить процесс.
+    const key = keyOf(account, task);
+    if (running.has(key) || !canStart(runningEntries(), account, task)) {
       return { ok: false, status: 409, account, task, reason: 'Эта задача для аккаунта уже запущена' };
     }
+    const entry = { account, task, live, pid: null, startedAt: now(), child: null };
+    running.set(key, entry);
 
     // 3. Спавн дочернего процесса. argv — массивом, без shell.
     // Выбираем скрипт: login → login.js (headful), остальные → daemon.js.
@@ -103,12 +109,13 @@ export function createTaskRunner(deps = {}) {
     try {
       child = spawnFn(execPath, [scriptPath, ...argv], { stdio: 'inherit', env: nodeSpawnEnv() });
     } catch (err) {
+      running.delete(key); // спавн не удался — освобождаем зарезервированный слот
       return { ok: false, status: 500, account, task, reason: err.message };
     }
 
     const pid = child && typeof child.pid === 'number' ? child.pid : null;
-    const entry = { account, task, live, pid, startedAt: now(), child };
-    running.set(keyOf(account, task), entry);
+    entry.pid = pid;
+    entry.child = child;
 
     // Снимаем запись из реестра, когда процесс завершится (чтобы пара account+task освободилась).
     const cleanup = () => {
