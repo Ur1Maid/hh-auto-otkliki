@@ -11,7 +11,7 @@
 //     lib/taskRunner.js (тот же реестр задач, что был у HTTP-панели).
 //   - Периодически (раз в ~400 мс) проверяет mtime файлов статуса/ресурсов и при изменении
 //     пушит свежий снимок «Сейчас» в рендерер (замена SSE-стрима dashboard.js).
-//   - Создаёт Tray-иконку: меню «Открыть панель», «Стоп всех задач», «Запускать при старте», «Выйти».
+//   - Создаёт Tray-иконку: меню «Показать панель», «Стоп всех задач», «Запускать при старте», «Выйти».
 //   - Закрытие окна сворачивает в трей, приложение живёт до «Выйти».
 //
 // Electron — только devDependency: production-поведение CLI (review/daemon) не меняется.
@@ -21,7 +21,7 @@
 import './lib/packagedPaths.js';
 
 import { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain } from 'electron';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
@@ -116,12 +116,22 @@ async function createWindow() {
 }
 
 /**
- * Генерирует минимальную 16×16 tray-иконку из base64 PNG-данных.
- * Однотонный синий квадрат — никаких внешних файлов в репозитории.
+ * Tray-иконка: сгенерированный монохром TURA (build/tray-16.png, retina — 32 через
+ * addRepresentation), см. build/gen-icon.mjs (M33.3). Файлы кладутся в упаковку
+ * (electron-builder.yml → files); если их вдруг нет — фолбэк на встроенный base64,
+ * чтобы трей всегда получил валидную иконку и не падал.
  */
 function buildTrayIcon() {
-  // Минимальный валидный 16×16 PNG: однотонный синий квадрат (RGBA #3a7bd5).
-  // Сгенерирован как raw PNG-байты (IHDR + IDAT + IEND).
+  const png16 = join(here, '..', 'build', 'tray-16.png');
+  const png32 = join(here, '..', 'build', 'tray-32.png');
+  if (existsSync(png16)) {
+    const icon = nativeImage.createFromPath(png16);
+    if (!icon.isEmpty()) {
+      if (existsSync(png32)) icon.addRepresentation({ scaleFactor: 2, buffer: readFileSync(png32) });
+      return icon;
+    }
+  }
+  // Фолбэк: минимальный валидный 16×16 PNG (однотонный синий квадрат), никаких внешних файлов.
   const TRAY_ICON_B64 =
     'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAHklEQVQ4y2NgGAWk' +
     'AH////9nIEMzqIFhYAABAAD//wMABQAB/1U/pQAAAABJRU5ErkJggg==';
@@ -178,7 +188,7 @@ function buildTrayMenu() {
   const openAtLogin = app.getLoginItemSettings().openAtLogin;
   return Menu.buildFromTemplate([
     {
-      label: 'Открыть панель',
+      label: 'Показать панель',
       click: () => {
         showWindow().catch(() => {});
       },
@@ -216,10 +226,10 @@ function buildTrayMenu() {
 function createTray() {
   const icon = buildTrayIcon();
   tray = new Tray(icon);
-  tray.setToolTip('hh-auto-otkliki');
+  tray.setToolTip('HH Auto-Otkliki');
   tray.setContextMenu(buildTrayMenu());
-  // Двойной клик по иконке — показать окно.
-  tray.on('double-click', () => {
+  // Клик по иконке — показать окно.
+  tray.on('click', () => {
     showWindow().catch(() => {});
   });
 }

@@ -56,3 +56,25 @@
   сети) → Opus code/security-ревью не гонялись, самопроверка orchestrator. ГРАНИЦА ЧЕСТНОСТИ: живой
   вид иконки в таскбаре/трее/exe — при ручном smoke M33.5 (Electron-GUI не стартует из job-object
   сессии ралфа, урок M22.4).
+- 2026-07-04 (M33.4) Трей на реальной TURA-иконке. Трей-инфраструктура уже была в `electron-main.js`
+  (`createTray`/`buildTrayMenu`/`stopAllTasks`/`showWindow` — наследие панели, close уже прячет в трей)
+  — переиспользована, не переписана. `buildTrayIcon()` теперь грузит сгенерированный монохром
+  `build/tray-16.png` через `nativeImage.createFromPath` + retina-представление из `build/tray-32.png`
+  (`addRepresentation({ scaleFactor: 2, buffer: readFileSync(png32) })`); при отсутствии/пустоте файла
+  (`isEmpty()`-гард) — фолбэк на прежний встроенный base64, чтобы трей всегда получил валидную иконку.
+  Под спецификацию M33.4: tooltip `'hh-auto-otkliki'` → `'HH Auto-Otkliki'`, пункт меню «Открыть
+  панель» → «Показать панель» (show+focus, `showWindow`), реакция на `tray.on('click')` (одиночный,
+  было `double-click`). Меню «Стоп всех задач»/«Запускать при старте»/«Выйти» сохранены; «Выйти» —
+  прежний путь M29 (`isQuitting=true; app.quit()` → before-quit best-effort стопит задачи, процессы не
+  сиротеет). Сворачивание в трей по close НЕ вводилось (оно уже было до M33 — поведение close не
+  тронуто). `electron-builder.yml` → в `files` добавлены `build/tray-16.png`/`build/tray-32.png`: трей
+  читает их на рантайме (`createFromPath`), поэтому в упаковке они должны реально лежать на диске
+  (в отличие от `win.icon`, который electron-builder вшивает сам); `build/icon.png` остаётся вне пакета
+  (window-icon-гард в `createWindow` по-прежнему корректно пропускает в упаковке). CSP/IPC/preload/
+  sandbox/`setWindowOpenHandler`/`will-navigate` не тронуты; нового IPC/порта нет; рантайм-deps не
+  выросли. Верификация: `node --check src/electron-main.js` — ок; `npm test` 1415/1415 зелёных; оба
+  tray-PNG валидны (сигнатура + IHDR 16×16 / 32×32). Дифф мелкий (одна функция + labels/tooltip/click +
+  конфиг упаковки, без секретов/PII/сети) → Opus code-ревью не гонялся, самопроверка orchestrator.
+  ГРАНИЦА ЧЕСТНОСТИ: живой вид иконки в трее и работа меню/клика (`npm run electron`) из сессии ралфа
+  не выполнены — Electron-GUI не стартует из job-object (урок M22.4); проверено структурно (parse-check
+  + валидность PNG + логика поверх штатных Electron-API). Визуальный smoke трея — в M33.5.
