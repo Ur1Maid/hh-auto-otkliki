@@ -17,12 +17,16 @@
 // Electron — только devDependency: production-поведение CLI (review/daemon) не меняется.
 // Нет открытого порта — управление доступно только из этого приложения.
 
+// ПЕРВЫМ: в упаковке направляет HH_STATE_DIR на userData ДО загрузки config.js (Mp1).
+import './lib/packagedPaths.js';
+
 import { app, BrowserWindow, Tray, Menu, nativeImage, ipcMain } from 'electron';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import { createTaskRunner } from './lib/taskRunner.js';
+import { ensureAppDirs } from './config.js';
 import { collectMetrics, collectLive, collectStreamMtimes, listAccounts } from './lib/dashboardData.js';
 import {
   handleStart,
@@ -257,6 +261,9 @@ function startLivePush() {
 
 app.whenReady().then(async () => {
   try {
+    // Первый запуск упакованного приложения: userData пуст — создаём каталоги состояния,
+    // чтобы панель могла писать (login-sentinel и т.п.). Идемпотентно (recursive mkdir).
+    await ensureAppDirs();
     registerIpc();
     createTray();
     await createWindow();

@@ -3,13 +3,30 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-export const sessionDir = path.join(rootDir, '.hh-session');
+
+/**
+ * Корень записываемого состояния из env (never-throw на мусоре → fallback).
+ * @param {unknown} envDir — обычно process.env.HH_STATE_DIR.
+ * @param {string} fallback — корень по умолчанию (rootDir).
+ */
+export function resolveStateRoot(envDir, fallback) {
+  const dir = typeof envDir === 'string' ? envDir.trim() : '';
+  return dir || fallback;
+}
+
+// Всё записываемое (сессии, кэши, логи, аккаунты-PII, input) висит на stateRoot. В УПАКОВАННОМ
+// Electron main выставляет HH_STATE_DIR=userData (lib/packagedPaths.js) и пробрасывает его
+// спавнимым детям через env (nodeSpawnEnv копирует process.env) — панель и дочерние review/daemon
+// пишут/читают один каталог. Под обычным node/CLI и в dev-Electron переменной нет → stateRoot =
+// rootDir, поведение байт-в-байт как раньше. В asar (read-only) писать рядом с исходником нельзя.
+export const stateRoot = resolveStateRoot(process.env.HH_STATE_DIR, rootDir);
+export const sessionDir = path.join(stateRoot, '.hh-session');
 export const storageStatePath = path.join(sessionDir, 'storage-state.json');
-export const dataDir = path.join(rootDir, 'data');
-export const inputDir = path.join(rootDir, 'input');
-export const logsDir = path.join(rootDir, 'logs');
+export const dataDir = path.join(stateRoot, 'data');
+export const inputDir = path.join(stateRoot, 'input');
+export const logsDir = path.join(stateRoot, 'logs');
 export const statusDir = path.join(logsDir, 'status');
-export const configDir = path.join(rootDir, 'config');
+export const configDir = path.join(stateRoot, 'config');
 export const accountsConfigDir = path.join(configDir, 'accounts');
 export const logPath = path.join(logsDir, 'responses-log.jsonl');
 export const resourcesLogPath = path.join(logsDir, 'resources.jsonl');
