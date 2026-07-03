@@ -78,3 +78,25 @@
   ГРАНИЦА ЧЕСТНОСТИ: живой вид иконки в трее и работа меню/клика (`npm run electron`) из сессии ралфа
   не выполнены — Electron-GUI не стартует из job-object (урок M22.4); проверено структурно (parse-check
   + валидность PNG + логика поверх штатных Electron-API). Визуальный smoke трея — в M33.5.
+- 2026-07-04 (M33.5) Приёмка M33. Прогнаны все acceptance-гейты майлстоуна:
+  1. **`npm test` зелёный** — 1415/1415 (0 fail).
+  2. **`npm run dist:dir` собирает exe с иконкой** — `ui:build` (31 модуль, Titlebar+titlebar.css в
+     бандле), затем electron-builder: собран подписанный `dist_electron/win-unpacked/HH-Auto-Otkliki.exe`
+     (235 МБ); electron-builder сгенерил `dist_electron/.icon-ico/icon.ico` (10 КБ) из нашего
+     `build/icon.png` (иконка принята и вшита); `resources/app/build/{tray-16,tray-32}.png` реально
+     лежат в упаковке (трей читает их на рантайме через `createFromPath` — в `files` из M33.4);
+     `resources/app/build/icon.png` отсутствует (window-icon-гард `existsSync` в упаковке корректно
+     пропускает — как задумано M33.3).
+  3. **Визуальный smoke рендер-части — headless-Chromium по собранному `src/ui/dist` со стабом
+     window.api** (Electron-GUI не стартует из job-object сессии ралфа — урок M22.4): 11/11 PASS —
+     Titlebar монтируется, бренд «HH-AUTO-OTKLIKI», три оконные кнопки − □ × каждая с inline-SVG,
+     вся полоса `-webkit-app-region: drag` / `.titlebar__controls` — `no-drag`, фон титлбара
+     резолвится из токенов и РАЗЛИЧАЕТСЯ в dark vs light (обе темы живы), клики кнопок не бросают
+     (мост-стаб no-op), 0 console/page-ошибок.
+  ГРАНИЦА ЧЕСТНОСТИ (явно, по требованию acceptance): нативный оконный хром Electron — frameless-окно
+  без системной рамки/меню, иконка в системном трее и таскбаре, реальный drag окна за титлбар, работа
+  трей-меню/клика — из этой сессии НЕ проверен вживую: Electron-GUI не стартует из job-object сессии
+  ралфа (урок M22.4). Проверено максимально возможным без GUI: сборка exe + раскладка иконок/трея на
+  диске + `node --check` main/preload + headless-рендер титлбара обеих тем + `npm test`. Живой GUI-smoke
+  (окно без рамки, трей, перетаскивание, обе темы) — за оператором при ручном запуске `npm run electron`
+  / готового exe. Все структурно-проверяемые acceptance-пункты M33 выполнены; M33 завершён.
