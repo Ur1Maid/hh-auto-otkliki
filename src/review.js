@@ -53,6 +53,8 @@ import {
 import { detectAntiBot, RUN_STATE_CAPTCHA } from './lib/runState.js';
 import { withTimeout } from './lib/withTimeout.js';
 import { buildRunCounters } from './lib/runCounters.js';
+import { isFlowFatal } from './lib/flowFatal.js';
+import { clampFieldIndex } from './lib/fieldIndex.js';
 
 
 const DEFAULT_LIMIT = 200;
@@ -1304,7 +1306,8 @@ async function fillDeepSeekTextFields(page, deepSeekContext, vacancy) {
 
     if (!textToFill) continue;
 
-    await field.fill(textToFill);
+    // M27.3: отцепившийся/пропавший input не должен ронять вакансию — как остальные DOM-вызовы.
+    await field.fill(textToFill).catch(() => {});
     filled += 1;
   }
 
@@ -1615,17 +1618,25 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
   const answer = await askDeepSeekForm({ fields, choiceGroups, vacancy, deepSeekContext });
   const textInputs = page.locator('textarea, input[type="text"]');
   const choiceInputs = page.locator('input[type="checkbox"], input[type="radio"]');
+  // M27.4: актуальные размеры локаторов для валидации индексов — страница могла
+  // измениться за время API-вызова, а индексу из ответа модели не доверяем вовсе.
+  const textInputCount = await textInputs.count().catch(() => 0);
+  const choiceInputCount = await choiceInputs.count().catch(() => 0);
   let filled = 0;
 
   for (const field of fields) {
-    const input = textInputs.nth(field.index);
+    const fieldIndex = clampFieldIndex(field.index, textInputCount);
+    if (fieldIndex === -1) continue;
+    const input = textInputs.nth(fieldIndex);
     await input.evaluate((element) => element.setAttribute('data-deepseek-attempted', '1')).catch(() => {});
   }
 
   for (const fieldAnswer of answer.fields) {
-    const index = Number(fieldAnswer.index);
+    // M27.4: строгая валидация индекса от модели — `.nth(-1)` молча пишет в ПОСЛЕДНЕЕ
+    // поле; вне диапазона [0, count) → пропускаем поле, а не пишем в чужое.
+    const index = clampFieldIndex(Number(fieldAnswer.index), textInputCount);
     const value = cleanGeneratedAnswer(String(fieldAnswer.value || ''));
-    if (!Number.isInteger(index) || !value) continue;
+    if (index === -1 || !value) continue;
 
     const sourceField = fields.find((field) => field.index === index);
     if (sourceField?.kind === 'coverLetter' && looksLikeEmployerVoice(value)) {
@@ -1637,12 +1648,17 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
     if (!(await input.isVisible().catch(() => false))) continue;
     if ((await input.inputValue().catch(() => '')).trim()) continue;
 
-    await input.fill(value);
+    // M27.3: отцепившийся/пропавший input не должен ронять вакансию — как остальные DOM-вызовы.
+    await input.fill(value).catch(() => {});
     filled += 1;
   }
 
   for (const group of choiceGroups) {
-    const firstInput = choiceInputs.nth(group.options[0].index);
+    // M27.4: индексы группы — из снимка страницы до API-вызова; вне диапазона → снимок
+    // устарел, пропускаем (клик по чужому input опаснее пропуска вопроса).
+    const firstIndex = clampFieldIndex(group.options[0].index, choiceInputCount);
+    if (firstIndex === -1) continue;
+    const firstInput = choiceInputs.nth(firstIndex);
     await firstInput.evaluate((element) => element.setAttribute('data-deepseek-attempted', '1')).catch(() => {});
 
     const groupAnswer = answer.choices.find((item) => item.key === group.key);
@@ -1654,7 +1670,9 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
     );
 
     for (const option of selectedOptions) {
-      const input = choiceInputs.nth(option.index);
+      const optionIndex = clampFieldIndex(option.index, choiceInputCount);
+      if (optionIndex === -1) continue;
+      const input = choiceInputs.nth(optionIndex);
       await input.check({ force: true }).catch(async () => {
         await input.click({ force: true }).catch(() => {});
       });
@@ -2183,6 +2201,13 @@ async function processAccount(account, args, sharedDeepSeekContext) {
           ts: new Date(),
           counts: runCounts(),
         });
+        // M27.2: страница/контекст/браузер закрыты — каждая следующая вакансия упадёт
+        // той же ошибкой (каскад одинаковых записей). Прерываем цикл ОДНОЙ записью;
+        // finally ниже закрывает браузер, другие аккаунты не затронуты (изоляция M27.1).
+        if (isFlowFatal(error)) {
+          console.error(`[${account}] Браузер закрыт — прерываю прогон аккаунта: ${error.message}`);
+          break;
+        }
       }
 
       // Анти-бот-пейсинг: человеческая рандомная пауза между откликами.
@@ -2245,7 +2270,13 @@ console.log(`Аккаунты: ${args.accounts.join(', ')}.`);
 console.log(`DeepSeek включен: ${sharedDeepSeekContext.model}. Фрагментов базы знаний: ${sharedDeepSeekContext.knowledgeBase.length}.`);
 
 if (args.autoApply) {
-  const jobs = args.accounts.map((account) => processAccount(account, args, sharedDeepSeekContext));
+  // Изоляция аккаунтов (M27.1): падение одного прогона не роняет остальные,
+  // итоговый formatSummary выполняется всегда. Ошибка логируется литералом per-account.
+  const jobs = args.accounts.map((account) =>
+    processAccount(account, args, sharedDeepSeekContext).catch((error) => {
+      console.error(`[${account}] Прогон аккаунта упал: ${error?.message || error}`);
+    })
+  );
   await Promise.all(jobs);
 } else {
   for (const account of args.accounts) {
