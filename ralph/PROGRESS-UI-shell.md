@@ -65,3 +65,21 @@ grep: заголовки карточек — «Ресурсы»/«Активн�
 Electron-GUI не стартует из этой сессии (job-object, урок M22.4) — визуальный smoke обеих тем и
 живого сворачивания будет на ручной проверке (`verify-ui`: ui:build + electron + визуалка).
 Здесь верифицированы сборка + тесты + самопроверка диффа.
+
+## 2026-07-04 — M34.4 аудит отступов
+Инлайн px-spacing в 7 вьюхах (`views/**.jsx`) переведён на шкалу токенов `--sp-*`.
+- Маппинг: 4→sp-1, 6/8→sp-2, 10/12→sp-3, 16→sp-4. Off-scale 6px/10px сняты на шкалу.
+- Сетки карточек унифицированы на `gap: var(--sp-5)` (24px, воздух между карточками):
+  History `statGridStyle`/`chartGridStyle`, Dashboard `dash-kpis`; секция `dash-cols` —
+  gap+marginTop на `--sp-5` (разделение KPI-ряда и колонок).
+- Non-spacing px НЕ тронуты: fontSize/minWidth/flex-basis/outline(Live)/translateY.
+- `app.css` уже был чист — только `gap:2px` (nav) и `translateY(4px)` (keyframe view-in) =
+  допустимые 1-2px смещения из acceptance.
+- Про «текст прилипает к краям» (карточка РЕСУРСЫ на скринах): `.cui-card` уже имеет
+  `padding: var(--sp-4)` (components.css:17) — прилипания из-за самой карточки нет; тесноту
+  давали 12px-гриды, снятые переходом на sp-5.
+
+Верификация: grep инлайн px-отступов по 7 вьюхам = 0; `git diff` 41/41 (только значения,
+структура не менялась); `ui:build` exit 0 (30 модулей); `npm test` 1415/1415. Frontend-only
+дифф (свап токенов, без логики) — Opus-ревью не гонялся, самопроверка orchestrator.
+GUI-smoke обеих тем — на ручной verify-ui (Electron не стартует из сессии ралфа, урок M22.4).
