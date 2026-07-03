@@ -42,7 +42,7 @@ import { nodeSpawnEnv } from './lib/spawnEnv.js';
 import { microEditResume } from './lib/resumeEdit.js';
 import { loadAccountProfile } from './lib/accountProfile.js';
 import { launchBrowser } from './browser.js';
-import { rootDir, logsDir, getAccountSummaryPath } from './config.js';
+import { rootDir, stateRoot, dataDir, envPath, logsDir, getAccountSummaryPath } from './config.js';
 import { runUsageCounter } from './lib/usageCounter.js';
 import { writeHeartbeatFile } from './lib/statusWriter.js';
 import { createResourceLogger } from './lib/resourceLog.js';
@@ -60,11 +60,11 @@ const REVIEW_JS = path.join(rootDir, 'src', 'review.js');
 const DEFAULT_DEEPSEEK_API_URL = 'https://api.deepseek.com/chat/completions';
 const DEFAULT_DEEPSEEK_MODEL = 'deepseek-chat';
 
-// STOP-файл демона (отдельный от ralph/STOP).
-const DAEMON_STOP_FILE = path.join(rootDir, 'DAEMON_STOP');
+// STOP-файл демона (отдельный от ralph/STOP). Writable → stateRoot (в упаковке userData).
+const DAEMON_STOP_FILE = path.join(stateRoot, 'DAEMON_STOP');
 
-// Кросс-прогонный кэш обработанных тредов сообщений (M32) — рядом со score/applied-кэшами.
-const THREAD_CACHE_PATH = path.join(rootDir, 'data', 'message-threads-cache.json');
+// Кросс-прогонный кэш обработанных тредов сообщений (M32) — рядом со score/applied-кэшами в dataDir.
+const THREAD_CACHE_PATH = path.join(dataDir, 'message-threads-cache.json');
 
 // ---------------------------------------------------------------------------
 // Вспомогательные функции
@@ -530,7 +530,7 @@ export async function main() {
   // Без этого generateReply не имеет ключа → все треды уходят в manual (0 ответов).
   // Ключ не логируем. .env может отсутствовать — переменные могут быть заданы в окружении.
   try {
-    process.loadEnvFile(path.join(rootDir, '.env'));
+    process.loadEnvFile(envPath);
   } catch {
     // .env отсутствует — не критично, ключ может прийти из окружения.
   }

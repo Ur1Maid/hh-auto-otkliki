@@ -17,13 +17,12 @@ files:
   - "!src/ui/src/**/*"
   - "!**/*.test.mjs"
   - "!test/**/*"
-asar: true
-# Playwright тянет нативку/лаунчер — из asar их надёжнее держать распакованными.
-# (Бинарники браузера — отдельная тема Mp2: они не в node_modules, а в кэше
-#  ms-playwright; для v1 предполагается системный Chrome через HH_BROWSER_CHANNEL.)
-asarUnpack:
-  - "**/node_modules/playwright/**"
-  - "**/node_modules/playwright-core/**"
+# asar ВЫКЛючен намеренно (Mp4): панель спавнит CLI-задачи через
+# spawn(electron.exe, [src/daemon.js], {ELECTRON_RUN_AS_NODE:'1'}) — это ванильный Node,
+# который НЕ читает файлы внутри app.asar. При asar:false rootDir = реальная папка
+# resources/app на диске: скрипты и их импорты (включая Playwright) резолвятся напрямую.
+# Записываемое состояние всё равно уходит в userData (Mp1), а не в установочную папку.
+asar: false
 win:
   # Кастомная иконка не задана — используется дефолтная Electron (add build/icon.ico when needed).
   # Таргет переопределяется флагом в npm-скриптах (--dir | --win portable | --win nsis portable).

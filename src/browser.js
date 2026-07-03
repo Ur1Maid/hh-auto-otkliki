@@ -34,6 +34,7 @@ export async function launchBrowser({ account = 'default', storageStatePath = ge
       throw new Error(
         `Не удалось запустить браузер '${channel}'. Установите Google Chrome (или задайте ` +
         `HH_BROWSER_CHANNEL=msedge для Edge). Исходная ошибка: ${error.message}`,
+        { cause: error },
       );
     }
     throw error;

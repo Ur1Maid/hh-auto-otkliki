@@ -14,7 +14,7 @@ import {
   inputDir,
   logsDir,
   normalizeAccountName,
-  rootDir
+  envPath
 } from './config.js';
 import { dismissHarmlessPopups, launchBrowser } from './browser.js';
 import { resolveSlowMo } from './lib/slowMo.js';
@@ -91,7 +91,6 @@ const CAPTCHA_POLL_MS = 5000;
 // Машинный предел бесплодных раундов «решено, но пусто» на одной странице (страховка от
 // бесконечного цикла, если после решения капчи карточки так и не отрисовались).
 const CAPTCHA_MAX_EMPTY_ROUNDS = 3;
-const envPath = path.join(rootDir, '.env');
 const deepSeekDebugPath = path.join(logsDir, 'deepseek-debug.jsonl');
 const scoreCachePath = path.join(dataDir, 'score-cache.json');
 const appliedCachePath = path.join(dataDir, 'applied-cache.json');

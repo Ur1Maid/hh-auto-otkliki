@@ -1,13 +1,12 @@
 import { existsSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
-import path from 'node:path';
 import {
   ensureAppDirs,
   getAccountSessionDir,
   getAccountStorageStatePath,
   getLoginSentinelPath,
   normalizeAccountName,
-  rootDir,
+  envPath,
 } from './config.js';
 import { launchBrowser } from './browser.js';
 import { ask, confirm } from './prompts.js';
@@ -19,7 +18,7 @@ import { waitForLoginSignal, LOGIN_PHASES, LOGIN_OUTCOMES } from './lib/loginSig
 // «Войти» из панели молча ничего не открывал (панель/electron-main .env не грузит). .env может
 // отсутствовать — тогда переменные берутся из окружения.
 try {
-  process.loadEnvFile(path.join(rootDir, '.env'));
+  process.loadEnvFile(envPath);
 } catch {
   // .env отсутствует — не критично (переменные могут быть в окружении).
 }

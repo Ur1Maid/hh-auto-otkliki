@@ -27,6 +27,9 @@ export const inputDir = path.join(stateRoot, 'input');
 export const logsDir = path.join(stateRoot, 'logs');
 export const statusDir = path.join(logsDir, 'status');
 export const configDir = path.join(stateRoot, 'config');
+// .env с ключами — тоже writable-input: в упаковке лежит рядом с состоянием (userData),
+// не в read-only asar/установочной папке. Dev/CLI: stateRoot === rootDir → как раньше.
+export const envPath = path.join(stateRoot, '.env');
 export const accountsConfigDir = path.join(configDir, 'accounts');
 export const logPath = path.join(logsDir, 'responses-log.jsonl');
 export const resourcesLogPath = path.join(logsDir, 'resources.jsonl');
