@@ -175,6 +175,16 @@
   animation: view-in var(--dur) var(--ease);
 }
 
+/* Вертикальный ритм разделов (заказ 2026-07-04, «отступы не выставлены во многих местах»):
+ * корневой <section> каждой вьюхи — колонка с единым gap между прямыми детьми (карточки,
+ * гриды, мета-строки). Без этого блоки лепились впритык (Сейчас/История/Аккаунты). */
+.content > section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-5);
+  align-items: stretch;
+}
+
 @keyframes view-in {
   from {
     opacity: 0;

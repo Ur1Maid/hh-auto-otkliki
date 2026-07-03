@@ -135,8 +135,11 @@ function goLogin(acc) {
 }
 
 // Инлайн — только геометрия строк (конвенция примитивов M22.6); цвета — классы/токены.
-const rowStyle = { display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', marginBottom: 'var(--sp-3)', flexWrap: 'wrap' };
+const rowStyle = { display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', flexWrap: 'wrap' };
 const chartRowStyle = { display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', flexWrap: 'wrap' };
+// Блок одного аккаунта — вертикальный стек: строки (шапка/прогресс/возраст/события/счётчики)
+// не лепятся друг к другу (заказ 2026-07-04 «поправь отступы в Сейчас»).
+const accBlockStyle = { display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)', marginBottom: 'var(--sp-4)' };
 
 export function Live() {
   const v = live.value;
@@ -170,7 +173,7 @@ export function Live() {
             const c = a.counts;
             const showChart = !!(c && (c.sent || c.skipped || c.alreadyApplied || c.errors));
             return (
-              <div key={a.account + '\0' + (a.task || 'idle')} style={{ marginBottom: 'var(--sp-4)' }}>
+              <div key={a.account + '\0' + (a.task || 'idle')} style={accBlockStyle}>
                 <div style={rowStyle}>
                   <StatusDot state={liveState} />
                   <span>{a.account}</span>
