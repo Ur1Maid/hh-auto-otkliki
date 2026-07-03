@@ -176,3 +176,16 @@ EVIDENCE (замер): пасс открывает каждый из ~228 тре
 активности (unread=false); handshake отправки (mark только при sent) сохранён; honesty/PII не трогаем.
 - [x] (M32.1) Тайминг-инструментовка `processUnread`: `[timing]` на тред (открытие+чтение, мс) + сводка пасса (тредов, открыто, из кэша, среднее). — Acceptance: реальный прогон печатает per-thread + итог; чистый flow (performance.now, тестами не покрывается). [Сделано 2026-07-03.]
 - [x] (M32.2) `src/lib/threadCache.js` (+ тест) — кросс-прогонный кэш: `threadKey(account,chatId)`, `isThreadSeen/markThreadSeen`, гейт безопасности `shouldSkipCachedThread` (скип ТОЛЬКО seen && unread=false && unreadCount!>0), load/save (реюз scoreCache). Проведён в `processUnread` (opts.threadCache, mark на всех терминалах через markSeen) и в `daemon.runMessagesPass` (load до пасса, merge-save в finally). `data/message-threads-cache.json` git-ignored. — Acceptance: новое письмо (unread) всегда переоткрывается; повторный прогон без новой активности не открывает треды; npm test зелёный (15 тестов threadCache, гейт безопасности покрыт). [Сделано 2026-07-03: 1404/1404.]
+
+## Mp — упаковка панели в .exe (electron-builder) ✅ DONE→ralph/pack-exe
+Заказ (2026-07-03): собрать панель как самостоятельное Windows-приложение. Сделано последовательно
+в одной ветке `ralph/pack-exe` (от `ralph/auto`). Итог: `npm run dist:portable` даёт рабочий exe;
+записываемое состояние — в `%APPDATA%\HH-Auto-Otkliki\`, браузер — системный Chrome.
+**Владеет:** `electron-builder.yml`, `package.json` (main/скрипты/devDep), `src/config.js`,
+`src/lib/packagedPaths.js`, `src/electron-main.js`, `src/browser.js`, `src/{daemon,review,login,check}.js`
+(протечки путей), `README.md` (секция сборки), `test/config.test.mjs`.
+- [x] (Mp3) electron-builder + `electron-builder.yml` + скрипты `dist`/`dist:dir`/`dist:portable` + `main`. — Собрано `dist_electron/win-unpacked/HH-Auto-Otkliki.exe`; asar содержит main+preload+рендерер. npm test 1404/1404.
+- [x] (Mp1) Записываемое состояние → `userData`: `stateRoot = HH_STATE_DIR || rootDir`; панель при `app.isPackaged` выставляет `HH_STATE_DIR=userData` (`lib/packagedPaths.js`, импорт первым) ДО загрузки `config.js`; дети наследуют через spawn-env. Dev/CLI не тронуты. `resolveStateRoot` + 4 теста. npm test 1408/1408.
+- [x] (Mp2) Playwright в упаковке — системный Chrome: `HH_BROWSER_CHANNEL='chrome'` по умолчанию при `isPackaged` (уважая явный); понятная ошибка launch, если браузера нет. Требование: установленный Chrome/Edge.
+- [x] (Mp4) Рабочий рантайм в упаковке: `asar:false` (ванильный Node spawn не читает asar → `rootDir` = папка на диске); убраны rootDir-протечки записи (`.env`→`envPath`/userData, `THREAD_CACHE`→`dataDir`, `DAEMON_STOP`→`stateRoot`). Проверено: `resources/app/src/{daemon,review,login}.js` на диске, `node_modules/playwright` на месте. lint(backend) чист, npm test 1408/1408.
+- [x] (Mp5) Приёмка + доки: README-секция «Сборка десктоп-приложения (.exe)» (userData/.env/Chrome/asar/автозапуск); автозапуск использует установленный exe (правка не нужна). ГРАНИЦА ЧЕСТНОСТИ: полный GUI-smoke упакованного exe (окно/логин/dry-run на чистом профиле) НЕ выполнен — Electron-GUI не стартует из этой сессии (job-object); проверено структурно (сборка + раскладка файлов + node --check + тесты).

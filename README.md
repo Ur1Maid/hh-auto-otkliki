@@ -62,6 +62,33 @@ npm.cmd run ui:dev       # dev-сервер Vite (только под HH_UI_DEV=
 - UI (только `devDependencies`, в рантайм не входят): `vite`, `preact`, `@preact/signals` —
   рантайм-зависимость проекта остаётся одна (Playwright); `src/ui/dist/` в git не коммитится
 
+## Сборка десктоп-приложения (.exe)
+
+Панель можно упаковать в самостоятельное Windows-приложение через `electron-builder`
+(конфиг — `electron-builder.yml`; `ui:build` выполняется автоматически перед упаковкой):
+
+```powershell
+npm.cmd run dist:dir        # распакованная папка dist_electron/win-unpacked/ (быстрый smoke)
+npm.cmd run dist:portable   # один portable .exe (без установки)
+npm.cmd run dist            # NSIS-установщик + portable
+```
+
+Что важно знать про упакованный билд:
+
+- **Куда пишутся данные.** В упаковке исходники лежат в read-only установочной папке, поэтому
+  всё записываемое состояние уходит в `%APPDATA%\HH-Auto-Otkliki\` (userData): `.hh-session/`,
+  `data/`, `logs/`, `config/accounts/`, `input/`. Панель выставляет `HH_STATE_DIR` и пробрасывает
+  его дочерним задачам. В dev (`npm run electron`) и CLI поведение прежнее — данные в репозитории.
+- **API-ключ.** Положите `.env` с `DEEPSEEK_API_KEY` в тот же `%APPDATA%\HH-Auto-Otkliki\` (или
+  задайте переменную в системном окружении). В read-only установочной папке `.env` не читается.
+- **Браузер.** Встроенный Chromium Playwright в дистрибутив не входит — упакованное приложение по
+  умолчанию использует **системный Google Chrome** (`HH_BROWSER_CHANNEL=chrome`). Нужен
+  установленный Chrome; для Edge задайте `HH_BROWSER_CHANNEL=msedge`.
+- **asar выключен намеренно** (`asar: false`): панель спавнит CLI-задачи как Node
+  (`ELECTRON_RUN_AS_NODE`), а ванильный Node не читает файлы внутри `app.asar`.
+- **Автозапуск** («Запускать при старте» в меню трея) прописывает установленный `.exe` в автозагрузку.
+- Иконка приложения пока дефолтная Electron — положите `build/icon.ico` (≥256px), чтобы задать свою.
+
 ## Настройка DeepSeek
 
 Скопируйте пример env-файла:
