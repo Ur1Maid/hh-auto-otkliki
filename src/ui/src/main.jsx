@@ -3,11 +3,13 @@ import './design/tokens.css';
 import './design/base.css';
 import './design/components.css';
 import './app.css';
+import './titlebar.css';
 import { startDataLayer, metrics, live, accounts, tasks } from './state/data.js';
 import { theme, initTheme } from './state/theme.js';
 import { toasts } from './state/toasts.js';
 import { route, initRouter } from './router.js';
 import { AppShell } from './components/AppShell.jsx';
+import { Titlebar } from './components/Titlebar.jsx';
 import { ToastHost } from './components/ToastHost.jsx';
 import { Dashboard } from './views/Dashboard.jsx';
 import { Accounts } from './views/Accounts.jsx';
@@ -41,13 +43,19 @@ const VIEWS = {
 
 function App() {
   const View = VIEWS[route.value] || Dashboard;
-  // ToastHost — вне AppShell (M26.2): фиксированный оверлей не пересоздаётся при смене
-  // раздела (key на .content), тосты не мигают повторной анимацией входа.
+  // Титлбар (M33.2) над AppShell в .app-frame; скролл живёт в .app-body (titlebar.css),
+  // чтобы полоса не уезжала. ToastHost — вне рамки (M26.2): фиксированный оверлей не
+  // пересоздаётся при смене раздела (key на .content), тосты не мигают анимацией входа.
   return (
     <>
-      <AppShell>
-        <View />
-      </AppShell>
+      <div class="app-frame">
+        <Titlebar />
+        <div class="app-body">
+          <AppShell>
+            <View />
+          </AppShell>
+        </div>
+      </div>
       <ToastHost />
     </>
   );

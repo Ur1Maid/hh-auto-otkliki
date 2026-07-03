@@ -14,6 +14,11 @@ directories:
 files:
   - "src/**/*"
   - "package.json"
+  # Tray-иконки (M33.4) — читаются main-процессом на рантайме (nativeImage.createFromPath),
+  # поэтому должны реально лежать на диске в упаковке (в отличие от win.icon, который
+  # electron-builder вшивает сам). Только tray-PNG; build/icon.png остаётся вне пакета.
+  - "build/tray-16.png"
+  - "build/tray-32.png"
   - "!src/ui/src/**/*"
   - "!**/*.test.mjs"
   - "!test/**/*"
@@ -24,6 +29,8 @@ files:
 # Записываемое состояние всё равно уходит в userData (Mp1), а не в установочную папку.
 asar: false
 win:
-  # Кастомная иконка не задана — используется дефолтная Electron (add build/icon.ico when needed).
+  # Иконка (M33.3): монохромный TURA-знак «HH», сгенерирован без зависимостей
+  # (node build/gen-icon.mjs). electron-builder принимает PNG ≥256×256 и сам делает .ico.
+  icon: build/icon.png
   # Таргет переопределяется флагом в npm-скриптах (--dir | --win portable | --win nsis portable).
   target: dir
