@@ -9,18 +9,19 @@
 
 /* Карточки */
 
-/* TURA: карточка «парит» — форму задаёт тень, не рамка; лёгкий подъём на hover */
+/* TURA: карточка «парит» — форму задаёт тень, не рамка; hover — только тень.
+   Без transform-подъёма: анимация transform выносит карточку на композитный слой,
+   где Chromium отключает ClearType → текст «лесенит» (жалоба оператора, M35). */
 .cui-card {
   background: var(--bg-surface);
   border: 1px solid transparent;
   border-radius: var(--r-md);
   padding: var(--sp-4);
   box-shadow: var(--shadow-2);
-  transition: transform var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+  transition: box-shadow var(--dur) var(--ease);
 }
 
 .cui-card:hover {
-  transform: translateY(-2px);
   box-shadow: var(--shadow-3);
 }
 
