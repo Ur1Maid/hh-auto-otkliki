@@ -13,8 +13,10 @@ export async function launchBrowser({ account = 'default', storageStatePath = ge
   }
 
   // По умолчанию — встроенный Chromium Playwright. На машинах, где он не запускается
-  // (напр. SxS-ошибка Windows), можно указать системный браузер через
-  // HH_BROWSER_CHANNEL (например 'chrome' или 'msedge') — Playwright запустит его.
+  // (напр. SxS-ошибка Windows), можно указать системный браузер через HH_BROWSER_CHANNEL
+  // ('chrome' или 'msedge'). В упакованном приложении встроенного Chromium НЕТ (он в кэше
+  // ms-playwright, а не в node_modules) — панель по умолчанию выставляет канал 'chrome'
+  // (lib/packagedPaths.js), поэтому нужен установленный системный браузер.
   const launchOptions = {
     headless: false,
     slowMo: Number.isFinite(slowMo) && slowMo >= 0 ? slowMo : 80
@@ -22,7 +24,20 @@ export async function launchBrowser({ account = 'default', storageStatePath = ge
   const channel = process.env.HH_BROWSER_CHANNEL?.trim();
   if (channel) launchOptions.channel = channel;
 
-  const browser = await chromium.launch(launchOptions);
+  let browser;
+  try {
+    browser = await chromium.launch(launchOptions);
+  } catch (error) {
+    // Частый кейс раздачи exe: канал задан (напр. 'chrome'), а браузер не установлен.
+    // Даём понятную подсказку вместо сырого стека Playwright.
+    if (channel) {
+      throw new Error(
+        `Не удалось запустить браузер '${channel}'. Установите Google Chrome (или задайте ` +
+        `HH_BROWSER_CHANNEL=msedge для Edge). Исходная ошибка: ${error.message}`,
+      );
+    }
+    throw error;
+  }
 
   // Если создание контекста/страницы упадёт после успешного launch (напр. битый
   // storageState), браузер уже запущен — закрываем его, чтобы процесс не осиротел

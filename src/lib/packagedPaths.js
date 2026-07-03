@@ -15,6 +15,16 @@
 // грузится только из панели; CLI под чистым node его не трогает и работает из rootDir.
 import { app } from 'electron';
 
-if (app.isPackaged && !process.env.HH_STATE_DIR) {
-  process.env.HH_STATE_DIR = app.getPath('userData');
+if (app.isPackaged) {
+  // Writable state → userData (см. выше).
+  if (!process.env.HH_STATE_DIR) {
+    process.env.HH_STATE_DIR = app.getPath('userData');
+  }
+  // Playwright (Mp2): встроенный Chromium в дистрибутив не едет (он в кэше ms-playwright,
+  // не в node_modules). По умолчанию гоним системный Chrome через уже поддержанный
+  // HH_BROWSER_CHANNEL (browser.js). Дети (review/daemon) наследуют его из spawn-env.
+  // Явно заданный канал (напр. 'msedge') уважаем. Требование: установленный Chrome/Edge.
+  if (!process.env.HH_BROWSER_CHANNEL) {
+    process.env.HH_BROWSER_CHANNEL = 'chrome';
+  }
 }
