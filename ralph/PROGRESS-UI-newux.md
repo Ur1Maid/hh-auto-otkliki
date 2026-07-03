@@ -43,3 +43,24 @@
   code-reviewer (Opus) APPROVE W/NITS — дефолты/контракты/территория сверены по источникам;
   нит доккомментария ReadOnlyRow внесён, 2 косметических (счётчик задач vs аккаунтов, дубль
   «(read-only)» в заголовке) приняты без правок.
+
+- 2026-07-03 — **M25.4** «Онбординг/Вход» (Onboarding.jsx): wizard «Войти → hh.ru → Готово»
+  поверх panel-login-флоу. Select аккаунта (union config+live), автовыбор приоритезирует
+  `logged_out`; карточка «Требуют входа» (бейджи danger); шаг 1 «Войти» → `start({task:'login',
+  account, live:true})` (открывает окно логина hh.ru; для login `live` форсится в false в
+  taskRunner:92 — безвредно, паритет с Accounts.jsx), шаг 2 — инструкция «войдите в открывшемся
+  окне», шаг 3 «Готово» → `loginDone({account})` (сохраняет сессию в .hh-session/; поле ошибки
+  `error`, у start/stop — `reason`), «Отмена» → `stop({account, task:'login'})` (task-scoped stop,
+  login ∈ ALLOWED_TASKS — сверено ревьюером по taskRunner/taskControl). Шаг вычисляется из
+  сигналов: `savedFor===selected ? 3 : loginRunning ? 2 : 1`; chosenAccount/savedFor —
+  module-level сигналы (view stateless, состояние переживает смену раздела), savedFor сбрасывается
+  при смене аккаунта и новом «Войти». Нет аккаунтов → EmptyState + пометка «добавление из панели —
+  нужен новый IPC» (контракт M22–M26 заморожен); null-снимки → скелетон; never-throw на мусоре.
+  Прогнано: `npm test` 1361 зелёных (дважды — до и после нит-фикса), `ui:build` ок,
+  headless-Chromium-харнесс по dist со стабом `window.api` 35/35 PASS (полный цикл
+  Войти→Готово→шаг 3 с записью и сверкой payload'ов, отмена, фейл-тосты reason/error, EmptyState,
+  скелетон, без моста, битые снимки → union+фильтрация, live-пуш, 0 console-ошибок во всех
+  сценариях). code-reviewer (Opus) APPROVE W/NITS — контракты start/stop/loginDone и step-логика
+  сверены по источникам (в т.ч. отсутствие мутаций сигналов в рендере и cross-account утечек
+  savedFor); нит «кнопки шага 3 остаются активны ~1с после Готово» внесён (гейт `step===3`),
+  нит пустого `reason` в тосте принят без правки (паритет с Accounts.jsx:62).
