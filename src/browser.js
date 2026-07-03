@@ -1,6 +1,11 @@
 import { chromium } from 'playwright';
 import { getAccountStorageStatePath } from './config.js';
 
+// Кэп на любую навигацию (вместо дефолтных 30с Playwright): одна медленная страница не должна
+// вешать прогон и генерить «Ошибка: таймаут». 25с — с запасом для честной загрузки, но заметно
+// быстрее сдаётся на зависшей/антибот-странице (пер-вакансийный goto к тому же обёрнут в review.js).
+export const NAV_TIMEOUT_MS = 25000;
+
 export async function launchBrowser({ account = 'default', storageStatePath = getAccountStorageStatePath(account), useSavedSession = true, slowMo = 80 } = {}) {
   const contextOptions = {
     viewport: { width: 1366, height: 900 },
@@ -46,6 +51,10 @@ export async function launchBrowser({ account = 'default', storageStatePath = ge
   try {
     const context = await browser.newContext(contextOptions);
     const page = await context.newPage();
+    // Страховка от 30-сек зависаний: дефолтный таймаут навигации Playwright — 30с, и одна
+    // медленная/антибот-страница вакансии вешала весь прогон на 30с и сыпала «Ошибка: таймаут».
+    // Ставим единый вменяемый кэп на ВСЕ навигации (goto/reload/waitForNavigation) этой страницы.
+    context.setDefaultNavigationTimeout(NAV_TIMEOUT_MS);
     return { browser, context, page };
   } catch (error) {
     await browser.close().catch(() => {});

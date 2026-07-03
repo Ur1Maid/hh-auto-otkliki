@@ -1771,7 +1771,19 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
     };
   }
 
-  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  // A1/A2 (чиним «Ошибка: таймаут»): навигацию не даём висеть и НЕ роняем весь прогон в ERROR.
+  // Кэп навигации задан в browser.js (context.setDefaultNavigationTimeout); здесь оборачиваем
+  // goto в .catch — медленная/зависшая страница → быстрый пропуск ЭТОЙ вакансии
+  // (status skipped/reason nav_timeout), цикл идёт дальше. Раньше незащищённый goto бросал
+  // таймаут → per-vacancy catch писал ERROR-хартбит «таймаут» на каждой медленной странице.
+  const navOk = await page
+    .goto(url, { waitUntil: 'domcontentloaded' })
+    .then(() => true)
+    .catch(() => false);
+  if (!navOk) {
+    console.log(`[${account}] [${index}/${total}] Страница вакансии не загрузилась вовремя — пропускаю (nav_timeout).`);
+    return { status: 'skipped', reason: 'nav_timeout' };
+  }
   await dismissHarmlessPopups(page);
   // Идём дальше, как только появился заголовок вакансии (сигнал готовности контента), под
   // кэпом вместо слепого сна — текст для скоринга ниже читается с собственным таймаутом (M21.2).

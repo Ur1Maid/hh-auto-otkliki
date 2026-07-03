@@ -111,8 +111,21 @@ export async function listThreads(frame) {
  */
 export async function enableOnlyUnreadFilter(frame) {
   const checkbox = frame.locator(CHAT_SELECTORS.threadList.onlyUnreadCheckbox);
-  const visible = await checkbox.isVisible().catch(() => false);
+  // waitFor вместо одноразового isVisible — чекбокс иногда дорендеривается чуть позже.
+  const visible = await checkbox
+    .waitFor({ state: 'visible', timeout: 5000 })
+    .then(() => true)
+    .catch(() => false);
   if (!visible) return false;
+
+  // Идемпотентность (фикс «смотрит все треды»): НЕ тогглим уже включённый фильтр. hh.ru
+  // запоминает состояние галочки между сессиями — прежний безусловный .click() снимал уже
+  // стоящую галочку → список показывал ВСЕ треды. Читаем состояние и кликаем только если
+  // выключено. isChecked работает на настоящем checkbox/role=checkbox; на обёртке-не-инпуте
+  // бросает → null → кликаем один раз как раньше (не хуже прежнего поведения).
+  // ponytail: обёртка без role=checkbox не идемпотентна; апгрейд — сверить живой DOM.
+  const already = await checkbox.isChecked().catch(() => null);
+  if (already === true) return true; // фильтр уже включён — ничего не трогаем
 
   const clicked = await checkbox
     .click({ timeout: 5000 })
@@ -312,7 +325,10 @@ export async function processUnread(page, opts = {}) {
   //    employer-last в уже «прочитанных»); decideReply отсеет те, где последнее сообщение
   //    наше или системное.
   const filterEnabled = includeRead ? false : await enableOnlyUnreadFilter(frame);
-  const threads = await collectThreadsScrolling(frame, page);
+  // M2: когда фильтр «только непрочитанные» включён, список короткий — не гоняем скролл до
+  // 80 раундов (это и была «вечность»). Без фильтра (includeRead / чекбокс не встал) —
+  // прежний полный обход, иначе можно недосмотреть треды.
+  const threads = await collectThreadsScrolling(frame, page, filterEnabled ? { maxRounds: 25 } : {});
   const targets = includeRead
     ? threads
     : filterEnabled
