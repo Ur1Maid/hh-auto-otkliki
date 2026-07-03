@@ -15,6 +15,12 @@ contextBridge.exposeInMainWorld('api', {
   stop: (payload) => ipcRenderer.invoke('dash:stop', payload),
   loginDone: (payload) => ipcRenderer.invoke('dash:login-done', payload),
   addAccount: (payload) => ipcRenderer.invoke('dash:add-account', payload),
+  // Управление frameless-окном (M33.1) — кнопки кастомного титлбара (Titlebar.jsx, M33.2).
+  win: {
+    minimize: () => ipcRenderer.invoke('win:minimize'),
+    maximizeToggle: () => ipcRenderer.invoke('win:maximize-toggle'),
+    close: () => ipcRenderer.invoke('win:close'),
+  },
   onLiveUpdate: (cb) => {
     const handler = (_e, data) => cb(data);
     ipcRenderer.on('dash:live-update', handler);

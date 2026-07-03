@@ -68,6 +68,9 @@ async function createWindow() {
     width: 1280,
     height: 800,
     title: 'hh-auto-otkliki — панель',
+    // Frameless (M33.1): системную рамку/титлбар рисует сам рендерер (Titlebar.jsx, M33.2).
+    // Управление окном идёт через IPC 'win:*' (registerIpc) — открытого порта не добавляем.
+    frame: false,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -219,6 +222,23 @@ function createTray() {
 
 /** Регистрирует IPC-обработчики 'dash:*' — единственный канал рендерера к данным/командам. */
 function registerIpc() {
+  // Управление frameless-окном (M33.1): узкие каналы для кнопок кастомного титлбара.
+  // Действуют на окно-отправитель; 'win:close' идёт через штатный close (→ скрыть в трей,
+  // жизненный цикл задач M29 не ломается — настоящий выход только через меню трея «Выйти»).
+  ipcMain.handle('win:minimize', (e) => {
+    BrowserWindow.fromWebContents(e.sender)?.minimize();
+  });
+  ipcMain.handle('win:maximize-toggle', (e) => {
+    const win = BrowserWindow.fromWebContents(e.sender);
+    if (!win) return false;
+    if (win.isMaximized()) win.unmaximize();
+    else win.maximize();
+    return win.isMaximized();
+  });
+  ipcMain.handle('win:close', (e) => {
+    BrowserWindow.fromWebContents(e.sender)?.close();
+  });
+
   ipcMain.handle('dash:metrics', () => collectMetrics());
   ipcMain.handle('dash:live', () => collectLive());
   ipcMain.handle('dash:accounts', async () => (await handleAccounts(listAccounts)).body);
@@ -267,6 +287,8 @@ app.whenReady().then(async () => {
     // Первый запуск упакованного приложения: userData пуст — создаём каталоги состояния,
     // чтобы панель могла писать (login-sentinel и т.п.). Идемпотентно (recursive mkdir).
     await ensureAppDirs();
+    // Убираем дефолтное меню (File/Edit/View/Window) — у frameless-панели своего меню нет (M33.1).
+    Menu.setApplicationMenu(null);
     registerIpc();
     createTray();
     await createWindow();
