@@ -34,6 +34,7 @@ import { looksLikeEmployerVoice, matchesAnyPattern, optionMatches } from './lib/
 import { callDeepSeek, redactSecrets } from './lib/deepseek.js';
 import { runUsageCounter } from './lib/usageCounter.js';
 import { localRelevanceScore, needsModelScoring } from './lib/localScore.js';
+import { appliedKey, isApplied, loadAppliedCache, markApplied, saveAppliedCache } from './lib/appliedCache.js';
 import { cacheKey, getCached, hashResume, loadCache, saveCache, setCached } from './lib/scoreCache.js';
 import { coverLetterRequired } from './lib/coverLetter.js';
 import { isAlreadyApplied } from './lib/applied.js';
@@ -93,6 +94,7 @@ const CAPTCHA_MAX_EMPTY_ROUNDS = 3;
 const envPath = path.join(rootDir, '.env');
 const deepSeekDebugPath = path.join(logsDir, 'deepseek-debug.jsonl');
 const scoreCachePath = path.join(dataDir, 'score-cache.json');
+const appliedCachePath = path.join(dataDir, 'applied-cache.json');
 
 function parseArgs(argv) {
   const args = {
@@ -1744,7 +1746,16 @@ async function appendLog(entry, account = 'default') {
   await appendFile(getAccountLogPath(account), `${JSON.stringify({ ...entry, account, at: new Date().toISOString() })}\n`);
 }
 
-async function reviewVacancy(page, url, index, total, { account = 'default', autoApply = false, dryRun = false, deepSeekContext, resumeUpgradeCollector, scoreCache = null, resumeHash = '', remoteFromCard = false, matchPercentFromCard = null, onPhase = () => {} } = {}) {
+async function reviewVacancy(page, url, index, total, { account = 'default', autoApply = false, dryRun = false, deepSeekContext, resumeUpgradeCollector, scoreCache = null, appliedCache = null, resumeHash = '', remoteFromCard = false, matchPercentFromCard = null, onPhase = () => {} } = {}) {
+  // M28.3: по кэшу «уже откликнулись» (эта пара аккаунт+резюме) — страницу не открываем
+  // вовсе (0 goto, 0 токенов). ИНВАРИАНТ: кэш только помечает applied и ведёт к раннему
+  // return — он НИКОГДА не пропускает вакансию К отклику и не участвует в скоринге.
+  const appliedCacheEntryKey = appliedCache ? appliedKey(account, resumeHash, url) : '';
+  if (appliedCacheEntryKey && isApplied(appliedCache, appliedCacheEntryKey)) {
+    console.log(`[${account}] [${index}/${total}] Пропускаю без навигации: уже откликались по кэшу applied (0 goto, 0 токенов).`);
+    return { status: 'already_applied' };
+  }
+
   // M21.3: если карточка выдачи уже даёт уверенный low-match reject (M3.3), открывать
   // страницу ради скоринга не нужно — исход известен из данных карточки (0 goto, 0 токенов).
   // Инвариант M3.2 сохранён СТРУКТУРНО: отдельный ранний return → reject НИКОГДА не доходит
@@ -1764,6 +1775,20 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   // Идём дальше, как только появился заголовок вакансии (сигнал готовности контента), под
   // кэпом вместо слепого сна — текст для скоринга ниже читается с собственным таймаутом (M21.2).
   await settlePage(page, 'vacancyPage', { selector: 'h1' });
+
+  // M28.1: ранняя детекция «уже откликнулись» — сразу после готовности страницы, ДО фазы
+  // скоринга и полного чтения текста вакансии (раньше applied-вакансия впустую проходила
+  // getVacancyText). Заголовок читаем best-effort — он нужен для лога/сводки.
+  if (await pageLooksApplied(page)) {
+    const title = await page.locator('h1').first().innerText({ timeout: 3000 }).catch(() => 'Без заголовка');
+    console.log(`\n[${account}] [${index}/${total}] ${title}`);
+    console.log(url);
+    console.log('Уже откликнулись на эту вакансию — скоринг DeepSeek и автоотклик пропускаю (0 токенов).');
+    // M28.3: запоминаем в кэше — следующий прогон не станет даже открывать страницу.
+    if (appliedCacheEntryKey) markApplied(appliedCache, appliedCacheEntryKey, new Date().toISOString());
+    return { status: 'already_applied', title };
+  }
+
   // Фаза «оценивает»: панель «Сейчас» показывает скоринг i/total (M12.1).
   await onPhase(RUN_PHASES.SCORING);
 
@@ -1773,11 +1798,6 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   const remote = remoteFromCard || looksRemoteInText(vacancyText);
   console.log(`\n[${account}] [${index}/${total}] ${remote ? '🏠 ' : ''}${title}`);
   console.log(url);
-
-  if (await pageLooksApplied(page)) {
-    console.log('Уже откликнулись на эту вакансию — скоринг DeepSeek и автоотклик пропускаю (0 токенов).');
-    return { status: 'already_applied', title };
-  }
 
   // M3.3-reject по плашке совпадения теперь выполняется ДО навигации (needsVacancyNavigation,
   // M21.3): confident low-match отсекается ещё в начале reviewVacancy без открытия страницы.
@@ -1887,6 +1907,10 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   if (flowResult.status === 'manual_needed') return { status: 'manual_needed', title, scoredBy };
 
   console.log('Отклик отправлен или технический шаг завершен автоматически.');
+  // M28.3: успешный live-отклик тоже фиксируем в кэше applied — повторный прогон не будет
+  // открывать эту вакансию. dry_run/skipped сюда не доходят (ранние return выше) — кэш
+  // помечает ТОЛЬКО реально откликнутые.
+  if (appliedCacheEntryKey) markApplied(appliedCache, appliedCacheEntryKey, new Date().toISOString());
   return { status: 'clicked', title, scoredBy, remote };
 }
 
@@ -1983,6 +2007,8 @@ async function processAccount(account, args, sharedDeepSeekContext) {
   const deepSeekContext = await buildDeepSeekContextForAccount(account, sharedDeepSeekContext);
   const resumeUpgradeCollector = args.upgradeResume ? createResumeUpgradeCollector(account) : null;
   const scoreCache = await loadCache(scoreCachePath);
+  // M28.3: кэш «уже откликнулись» — на повторном прогоне такие вакансии не открываются вовсе.
+  const appliedCache = await loadAppliedCache(appliedCachePath);
   const resumeHash = hashResume(deepSeekContext.resume);
   // Фоновый apply-прогон человеку смотреть не нужно → сниженный slowMo ускоряет весь
   // проход (M21.1). login/messages сохраняют дефолт 80. HH_SLOWMO переопределяет.
@@ -2133,6 +2159,7 @@ async function processAccount(account, args, sharedDeepSeekContext) {
           deepSeekContext,
           resumeUpgradeCollector,
           scoreCache,
+          appliedCache,
           resumeHash,
           // Канонизируем url: пул из поиска уже канонический, но файловые URL
           // нормализуются иначе (normalizeHhUrl, с query) — приводим к канону.
@@ -2257,6 +2284,7 @@ async function processAccount(account, args, sharedDeepSeekContext) {
     });
   } finally {
     await saveCache(scoreCachePath, scoreCache);
+    await saveAppliedCache(appliedCachePath, appliedCache);
     // Закрытие — best-effort: ошибка close не должна ронять прогон других аккаунтов.
     await browser.close().catch(() => {});
   }
