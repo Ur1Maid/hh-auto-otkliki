@@ -34,7 +34,9 @@ import {
   handleLoginDone,
   handleTasks,
   handleAccounts,
+  handleAddAccount,
   defaultWriteLoginDone,
+  defaultCreateAccount,
 } from './lib/dashboardActions.js';
 import { buildMtimeSignature, signatureChanged } from './lib/streamWatcher.js';
 
@@ -224,6 +226,7 @@ function registerIpc() {
   ipcMain.handle('dash:start', (_e, payload) => handleStart(runner, payload || {}).body);
   ipcMain.handle('dash:stop', (_e, payload) => handleStop(runner, payload || {}).body);
   ipcMain.handle('dash:login-done', async (_e, payload) => (await handleLoginDone(defaultWriteLoginDone, payload || {})).body);
+  ipcMain.handle('dash:add-account', async (_e, payload) => (await handleAddAccount(defaultCreateAccount, payload || {})).body);
 }
 
 /**

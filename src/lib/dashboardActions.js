@@ -8,9 +8,11 @@
  * electron-main.js отдаёт рендереру только body.
  */
 
-import { writeFile } from 'node:fs/promises';
+import { writeFile, mkdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 
-import { getLoginSentinelPath } from '../config.js';
+import { getLoginSentinelPath, getAccountConfigDir, normalizeAccountName } from '../config.js';
 
 /**
  * Пишет sentinel завершения панельного логина (M19.5): пустой файл logs/login-<account>.done.
@@ -19,6 +21,27 @@ import { getLoginSentinelPath } from '../config.js';
  */
 export async function defaultWriteLoginDone(account) {
   await writeFile(getLoginSentinelPath(account), '');
+}
+
+/**
+ * Дефолтная реализация создания аккаунта для handleAddAccount: пишет файлы профиля в
+ * config/accounts/<нормализованное-имя>/. Нормализация имени (normalizeAccountName внутри
+ * getAccountConfigDir) страхует path-traversal — запись всегда внутри accounts-каталога.
+ * Существующий аккаунт НЕ затираем (возвращаем null → 409).
+ *
+ * @param {string} rawName
+ * @param {{resume: string, salary: string, preferences: string}} content
+ * @returns {Promise<string|null>} нормализованное имя, либо null если уже существует
+ */
+export async function defaultCreateAccount(rawName, { resume, salary, preferences }) {
+  const account = normalizeAccountName(rawName);
+  const dir = getAccountConfigDir(account);
+  if (existsSync(dir)) return null;
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'resume.md'), resume, 'utf8');
+  await writeFile(path.join(dir, 'salary.md'), salary, 'utf8');
+  await writeFile(path.join(dir, 'preferences.txt'), preferences, 'utf8');
+  return account;
 }
 
 /**
@@ -77,6 +100,45 @@ export async function handleLoginDone(writeLoginDone, body) {
   }
   // В ответ — только имя аккаунта (без cookies/PII/содержимого сессии).
   return { status: 200, body: { ok: true, account } };
+}
+
+/**
+ * Создать новый аккаунт панели (онбординг на чистой машине): пишет
+ * config/accounts/<имя>/{resume.md,salary.md,preferences.txt}. Без этого на компьютере, где
+ * нет config/accounts/, панель показывала «Аккаунтов нет» и войти было нельзя (нет кнопок).
+ *
+ * Чистая: вся запись/нормализация/проверка существования — в инжектируемом createAccount
+ * (в electron-main через getAccountConfigDir → нормализация имени страхует path-traversal).
+ * Резюме обязательно (без него DeepSeek нечем кормить); зарплата/preferences опциональны.
+ *
+ * @param {(rawName: string, content: {resume: string, salary: string, preferences: string})
+ *   => Promise<string|null>} createAccount — создаёт файлы, возвращает нормализованное имя,
+ *   либо null если аккаунт уже есть (не затираем).
+ * @param {object} body — { name, resume, salary?, preferences? }
+ * @returns {Promise<{status: number, body: object}>}
+ */
+export async function handleAddAccount(createAccount, body) {
+  const rawName = typeof body.name === 'string' ? body.name.trim() : '';
+  if (!rawName) {
+    return { status: 400, body: { ok: false, error: 'Укажите имя аккаунта' } };
+  }
+  const resume = typeof body.resume === 'string' ? body.resume.trim() : '';
+  if (!resume) {
+    return { status: 400, body: { ok: false, error: 'Резюме обязательно' } };
+  }
+  try {
+    const account = await createAccount(rawName, {
+      resume,
+      salary: typeof body.salary === 'string' ? body.salary : '',
+      preferences: typeof body.preferences === 'string' ? body.preferences : '',
+    });
+    if (!account) {
+      return { status: 409, body: { ok: false, error: 'Аккаунт с таким именем уже есть' } };
+    }
+    return { status: 200, body: { ok: true, account } };
+  } catch {
+    return { status: 500, body: { ok: false, error: 'Не удалось создать аккаунт' } };
+  }
 }
 
 /**

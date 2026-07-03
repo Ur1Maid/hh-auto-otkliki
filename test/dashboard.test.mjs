@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { collectMetrics, collectLive, listAccounts } from '../src/lib/dashboardData.js';
-import { handleStart, handleStop, handleLoginDone, handleTasks } from '../src/lib/dashboardActions.js';
+import { handleStart, handleStop, handleLoginDone, handleTasks, handleAddAccount } from '../src/lib/dashboardActions.js';
 
 // --- collectMetrics (smoke: читает реальный logs/, не должен бросать) ---
 test('collectMetrics: возвращает агрегаты с нужными ключами, не бросает', async () => {
@@ -142,6 +142,57 @@ test('handleLoginDone: отсутствующий account → 400, writeLoginDon
 test('handleLoginDone: writeLoginDone бросает → 500', async () => {
   const writeLoginDone = async () => { throw new Error('диск заполнен'); };
   const { status, body } = await handleLoginDone(writeLoginDone, { account: 'acc1' });
+  assert.equal(status, 500);
+  assert.equal(body.ok, false);
+});
+
+// ============================================================
+// handleAddAccount: онбординг — создание аккаунта из панели
+// ============================================================
+
+test('handleAddAccount: имя+резюме → 200, createAccount вызван с trim/контентом', async () => {
+  const calls = [];
+  const createAccount = async (name, content) => { calls.push([name, content]); return 'ivan'; };
+  const { status, body } = await handleAddAccount(createAccount, {
+    name: '  ivan  ', resume: '  моё резюме  ', salary: 'от 200k', preferences: 'удалёнка',
+  });
+  assert.equal(status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.account, 'ivan');
+  assert.equal(calls[0][0], 'ivan'); // имя обрезано
+  assert.equal(calls[0][1].resume, 'моё резюме'); // резюме обрезано
+  assert.equal(calls[0][1].salary, 'от 200k');
+  assert.equal(calls[0][1].preferences, 'удалёнка');
+});
+
+test('handleAddAccount: пустое имя → 400, createAccount не вызван', async () => {
+  const calls = [];
+  const createAccount = async (n) => { calls.push(n); return n; };
+  const { status, body } = await handleAddAccount(createAccount, { name: '   ', resume: 'x' });
+  assert.equal(status, 400);
+  assert.equal(body.ok, false);
+  assert.equal(calls.length, 0);
+});
+
+test('handleAddAccount: пустое резюме → 400 (DeepSeek нечем кормить)', async () => {
+  const calls = [];
+  const createAccount = async (n) => { calls.push(n); return n; };
+  const { status, body } = await handleAddAccount(createAccount, { name: 'ivan', resume: '   ' });
+  assert.equal(status, 400);
+  assert.equal(body.ok, false);
+  assert.equal(calls.length, 0);
+});
+
+test('handleAddAccount: аккаунт уже есть (createAccount → null) → 409', async () => {
+  const createAccount = async () => null;
+  const { status, body } = await handleAddAccount(createAccount, { name: 'ivan', resume: 'x' });
+  assert.equal(status, 409);
+  assert.equal(body.ok, false);
+});
+
+test('handleAddAccount: createAccount бросает → 500', async () => {
+  const createAccount = async () => { throw new Error('нет прав на запись'); };
+  const { status, body } = await handleAddAccount(createAccount, { name: 'ivan', resume: 'x' });
   assert.equal(status, 500);
   assert.equal(body.ok, false);
 });

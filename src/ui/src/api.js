@@ -56,6 +56,12 @@ export function loginDone(payload) {
   return b ? b.loginDone(payload) : Promise.resolve(null);
 }
 
+/** Онбординг: создать новый аккаунт (config/accounts/<имя> + resume/salary). */
+export function addAccount(payload) {
+  const b = bridge();
+  return b ? b.addAccount(payload) : Promise.resolve(null);
+}
+
 /**
  * Подписка на IPC-пуш живого снимка (main сам следит за mtime status-файлов).
  * @param {(data: object) => void} cb

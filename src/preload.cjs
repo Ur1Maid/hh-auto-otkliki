@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('api', {
   start: (payload) => ipcRenderer.invoke('dash:start', payload),
   stop: (payload) => ipcRenderer.invoke('dash:stop', payload),
   loginDone: (payload) => ipcRenderer.invoke('dash:login-done', payload),
+  addAccount: (payload) => ipcRenderer.invoke('dash:add-account', payload),
   onLiveUpdate: (cb) => {
     const handler = (_e, data) => cb(data);
     ipcRenderer.on('dash:live-update', handler);

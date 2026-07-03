@@ -9,9 +9,68 @@
 
 import { signal } from '@preact/signals';
 import { accounts, live, tasks } from '../state/data.js';
-import { start, stop, loginDone } from '../api.js';
+import { start, stop, loginDone, addAccount } from '../api.js';
 import { pushToast } from '../state/toasts.js';
-import { Card, Select, Button, Badge, StatusDot, EmptyState, Skeleton } from '../components/primitives.jsx';
+import { Card, Select, Button, Badge, StatusDot, EmptyState, Skeleton, TextField, TextArea } from '../components/primitives.jsx';
+
+/** Поля формы «Добавить аккаунт» — сигналы уровня модуля (view stateless, как chosenAccount). */
+const naName = signal('');
+const naResume = signal('');
+const naSalary = signal('');
+const naPrefs = signal('');
+/** true, пока идёт создание аккаунта (гасим кнопку от двойного клика). */
+const naBusy = signal(false);
+
+/** Создать аккаунт из формы онбординга. Тосты вместо alert; после успеха — очистка полей. */
+async function handleCreateAccount() {
+  if (naBusy.value) return;
+  const name = naName.value.trim();
+  if (!name) { pushToast('Укажите имя аккаунта', 'error'); return; }
+  if (!naResume.value.trim()) { pushToast('Вставьте резюме', 'error'); return; }
+  naBusy.value = true;
+  try {
+    const json = await addAccount({
+      name,
+      resume: naResume.value,
+      salary: naSalary.value,
+      preferences: naPrefs.value,
+    });
+    if (!json || json.ok === false) {
+      pushToast('Не удалось создать аккаунт: ' + ((json && json.error) || ''), 'error');
+    } else {
+      pushToast('Аккаунт создан: ' + json.account + ' — теперь «Войти»', 'success');
+      naName.value = ''; naResume.value = ''; naSalary.value = ''; naPrefs.value = '';
+      chosenAccount.value = json.account; // выберем новый аккаунт в шаге входа
+    }
+  } catch {
+    pushToast('Ошибка создания аккаунта', 'error');
+  } finally {
+    naBusy.value = false;
+  }
+}
+
+/** Карточка «Добавить аккаунт» — онбординг на чистой машине (нет config/accounts/). */
+function AddAccountCard() {
+  return (
+    <Card title="Добавить аккаунт">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+        <p style={{ margin: 0 }}>
+          Заведите аккаунт: имя (латиницей), ваше резюме и зарплатные ожидания. После создания
+          нажмите «Войти» ниже и войдите в hh.ru.
+        </p>
+        <TextField label="Имя аккаунта" value={naName.value} onInput={(v) => (naName.value = v)} placeholder="напр. ivan" />
+        <TextArea label="Резюме (обязательно)" value={naResume.value} onInput={(v) => (naResume.value = v)} rows={8} placeholder="Опыт, навыки, образование…" />
+        <TextArea label="Зарплатные ожидания" value={naSalary.value} onInput={(v) => (naSalary.value = v)} rows={3} placeholder="напр. от 250000 ₽, готов обсуждать" />
+        <TextArea label="Предпочтения (необязательно)" value={naPrefs.value} onInput={(v) => (naPrefs.value = v)} rows={3} placeholder="удалёнка, стек, что важно…" />
+        <div>
+          <Button variant="primary" disabled={naBusy.value} onClick={handleCreateAccount}>
+            Создать аккаунт
+          </Button>
+        </div>
+      </div>
+    </Card>
+  );
+}
 
 /** Явный выбор аккаунта в Select ('' = автовыбор — см. `selected` в Onboarding()). */
 const chosenAccount = signal('');
@@ -122,15 +181,14 @@ export function Onboarding() {
     return (
       <section class="view onboarding">
         <h2>Вход</h2>
-        <EmptyState
-          icon="⊘"
-          title="Аккаунтов нет"
-          hint="создайте папку config/accounts/<имя>/ с resume.md и salary.md — панель подхватит аккаунт автоматически"
-        />
-        <p>
-          Добавление аккаунта из панели потребует нового IPC (контракт M22–M26 заморожен) — см.
-          пометку в разделе «Настройки».
-        </p>
+        <div class="onboarding-list" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <EmptyState
+            icon="⊘"
+            title="Аккаунтов нет"
+            hint="создайте первый аккаунт ниже — панель заведёт config/accounts/<имя>/ и подхватит его"
+          />
+          <AddAccountCard />
+        </div>
       </section>
     );
   }
@@ -235,6 +293,8 @@ export function Onboarding() {
             )}
           </div>
         </Card>
+
+        <AddAccountCard />
       </div>
     </section>
   );

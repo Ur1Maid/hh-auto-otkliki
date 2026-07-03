@@ -207,6 +207,23 @@ export function TextField({ label, value, onInput, placeholder, name }) {
   );
 }
 
+/** Многострочное поле (резюме/зарплата в онбординге). onInput отдаёт строку. */
+export function TextArea({ label, value, onInput, placeholder, name, rows = 6 }) {
+  return (
+    <label class="cui-field">
+      {label != null && label !== '' && <span class="cui-field__label">{label}</span>}
+      <textarea
+        class="cui-input"
+        rows={rows}
+        value={value}
+        placeholder={placeholder}
+        name={name}
+        onInput={(e) => onInput && onInput(e.currentTarget.value)}
+      />
+    </label>
+  );
+}
+
 /** Числовое поле; onInput отдаёт сырую строку — парсинг остаётся на вызывающем. */
 export function NumberField({ label, value, onInput, min, max, step, placeholder, name }) {
   return (
