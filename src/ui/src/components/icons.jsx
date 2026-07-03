@@ -68,6 +68,15 @@ export const IconSettings = (p) => (
   </Svg>
 );
 
+// Вход/онбординг: дверь справа + стрелка внутрь (проводка сайдбара — M34.2).
+export const IconLogin = (p) => (
+  <Svg {...p}>
+    <path d="M14 3.5h4a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5h-4" />
+    <polyline points="10 8 14 12 10 16" />
+    <line x1="14" y1="12" x2="3" y2="12" />
+  </Svg>
+);
+
 // — Статусы и действия —
 export const IconLiveDot = ({ size = 18, ...rest }) => (
   <Svg size={size} {...rest}>
