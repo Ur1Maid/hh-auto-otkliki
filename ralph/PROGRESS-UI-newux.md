@@ -14,3 +14,16 @@
   без моста не падает, live-пуш перерисовывает, 0 console-ошибок во всех сценариях.
   Урок M22.4 подтверждён: Electron GUI из-под ралфа не стартует; в plain-Chromium module-script
   под `file://` требует `--allow-file-access-from-files` (Electron разрешает сам).
+
+- 2026-07-03 — **M25.2** «Аккаунты» (Accounts.jsx): карточка на аккаунт — union config-аккаунтов
+  и live-снимка (live может обогнать опрос), StatusDot(liveness)+фаза+бейдж
+  «разлогин»(danger)/«в сети»(success, только при live-записи)/«нет данных»(neutral),
+  KPI `responses.byAccount` (applied/total/errors), бейджи запущенных задач, быстрые действия:
+  Старт (`apply`, live:true — live-by-default панели), Стоп (все задачи аккаунта, без `task`),
+  Войти (`login`), «Готово (сохранить вход)» → `loginDone` только при идущем login;
+  alert()→тосты (`reason` у start/stop vs `error` у loginDone). Never-throw на любых снимках.
+  Прогнано: `npm test` 1361 зелёных, `ui:build` ок, headless-Chromium-харнесс по dist со стабом
+  `window.api` 37/37 PASS (rich / фейл-тосты / union / пусто / null→скелетон / без моста /
+  live-пуш; payload'ы start/stop/loginDone записаны стабом и сверены с контрактом, 0 console-ошибок).
+  code-reviewer (Opus) APPROVE: контракты reason/error/stop-all/byAccount/live-гейты сверены по
+  dashboardActions/taskRunner/taskControl/metrics; 2 нита необязательного хардненинга приняты без правок.
