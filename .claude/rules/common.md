@@ -4,6 +4,14 @@ These are language-agnostic guardrails for `hh-auto-otkliki`. The orchestrator e
 every delegation; the implementer follows them; the reviewers check against them.
 
 ## Mindset
+- **Reuse before you build — never write from scratch what already exists.** Before writing any new
+  code, search for a solution that's already here: an existing helper in `src/lib/*`, a pattern in
+  `src/review.js`/`src/browser.js`, a Node builtin, or an already-installed dependency (Playwright,
+  etc.). Extend or call the existing thing instead of reimplementing it. Use `serena` (semantic
+  symbol search) and `grep`/`glob` to find it, and `research-first` before selector/prompt/flow
+  changes. Only genuinely novel logic gets written new — and it goes in `src/lib/*` with a test.
+  Adding a *new* dependency needs explicit approval (see Scope discipline); reusing an existing one
+  does not.
 - **Research before code.** Read the affected files and the relevant rules/instincts before
   proposing or writing a change. Cite `file:line` for the behavior you are changing.
 - **Smallest viable diff.** Do not refactor, rename, or reformat untouched code. Match the

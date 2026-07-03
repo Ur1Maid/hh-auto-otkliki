@@ -21,22 +21,28 @@ only). Pure-module tests via `node --test` (`test/*.test.mjs`, ~860 cases — se
   candidate prefs woven into prompts); sessions in `.hh-session/`; logs in `logs/*.jsonl`
   (incl. `alerts.jsonl`); shared vacancy score-cache in `data/score-cache.json`; DeepSeek KB in `data/`.
 
-## Agents — Opus plans, Sonnet writes, Opus verifies
-Defined in `.claude/agents/`. For any non-trivial change, delegate through this pipeline:
+## Agents — Opus coordinates, Sonnet writes, Opus verifies (sparingly)
+Defined in `.claude/agents/`. Escalate through the pipeline by task size — do NOT run every role on
+every task; each Opus role is expensive, so invoke only what the change needs:
 
-1. **`architect`** (Opus 4.8) — designs the approach up front: reads code + rules, returns a
-   build-ready plan. Read-only; no product code.
-2. **`orchestrator`** (Opus 4.8) — plans, decomposes, delegates, and is accountable for verification.
-   Reads code/logs **via subagents only** — never dumps files into its own long-lived context.
-3. **`implementer`** (Sonnet 4.6) — writes the actual code from a scoped spec.
-4. **`code-reviewer`** (Opus 4.8) — correctness/resilience/prompt-integrity gate; runs **once per
-   completed task / Ralph iteration**, over the whole diff (batched — not after each implementer step).
+1. **`orchestrator`** (Opus 4.8) — the always-on lead: plans, decomposes, delegates, and is
+   accountable for verification. Reads code/logs **via subagents only** — never dumps files into its
+   own long-lived context.
+2. **`implementer`** (Sonnet 4.6) — writes the actual code from a scoped spec.
+3. **`architect`** (Opus 4.8) — **opt-in.** Only for genuinely complex design (new module, cross-file
+   refactor, Playwright-flow or DeepSeek-prompt-shape change). For a small single-file change the
+   orchestrator plans directly and skips it — a second Opus planning pass is wasted tokens.
+4. **`code-reviewer`** (Opus 4.8) — **selective.** One review on the full cumulative diff, and only
+   when the change is non-trivial (Playwright selectors, DeepSeek prompt shape, apply/submit flow,
+   multi-file logic, security-sensitive paths). Trivial diffs (docs, comments, config, tests-only, a
+   small mechanical single-file change) are cleared by the orchestrator's own review + `npm test`.
 5. **`security-reviewer`** (Opus 4.8) — runs at the same completion point when secrets / `.hh-session/`
    / account PII / logging / network are touched.
 
-Rule of thumb: **Opus designs & coordinates, Sonnet implements, Opus checks.** Between steps the
-orchestrator (Opus) self-reviews cheaply; the expensive Opus pass runs once on the full diff before
-commit — so no implementer output ships without a code-review pass and the orchestrator's own checks.
+Rule of thumb: **Opus coordinates, Sonnet implements, Opus verifies only when the diff has real
+risk.** Reuse-first (see below) is the cheapest lever of all — code that isn't written needs no
+review. The orchestrator's own self-review is the default gate; the separate `code-reviewer` /
+`architect` Opus passes are escalations, not defaults.
 
 ## Rules — `.claude/rules/`
 `common.md` and `security.md` always load. The rest are path-scoped (frontmatter `paths:`) and load
@@ -54,6 +60,15 @@ fragile hh.ru selectors, Windows `&` gotcha). Skim during research; capture via 
 prune stale ones. User-level memory is for user preferences, instincts for codebase traps.
 
 ## Token discipline (parallel sessions)
+- **Reuse before you build.** The cheapest tokens are the ones never spent: search for an existing
+  helper, pattern, or dependency before writing new code (see reuse-first rule + `ponytail`). Code
+  that isn't written needs no implementer, no review, no tests.
+- **Escalate roles by need, not by default.** `architect` is opt-in (complex design only);
+  `code-reviewer` is selective (non-trivial diffs only). Most tasks are orchestrator + implementer +
+  the orchestrator's own review. Every avoided Opus subagent call is real money.
+- **Navigate code semantically, don't dump files.** Use `serena` MCP (`find_symbol`,
+  `find_referencing_symbols`, `get_symbols_overview`) to pull the exact symbol you need instead of
+  reading whole files into context. `headroom` MCP compresses large tool outputs on demand.
 - One task = one session. Before starting an orchestrator/Ralph loop, check `ralph/runs/*.json` and
   running sessions — never launch a duplicate of an already-running loop.
 - Long-lived sessions either work in a tight rhythm or sleep long and wake rarely: every pause
@@ -79,9 +94,9 @@ prune stale ones. User-level memory is for user preferences, instincts for codeb
 
 ## Ralph — autonomous loop
 `ralph/` holds an autonomous Ralph loop. It runs headless `claude` repeatedly on `ralph/PROMPT.md`:
-each iteration picks one task from `ralph/ROADMAP.md`, implements it (Opus 4.8 architects &
-orchestrates → Sonnet 4.6 implements → Opus 4.8 reviews once on the full iteration diff), runs
-`npm test`, commits, and ticks `[x]`. Shared state lives in
+each iteration picks one task from `ralph/ROADMAP.md`, implements it (Opus 4.8 orchestrates →
+Sonnet 4.6 implements → Opus 4.8 reviews the full diff only when it's non-trivial; the architect is
+opt-in for complex design), runs `npm test`, commits, and ticks `[x]`. Shared state lives in
 `ROADMAP.md` / `PROGRESS.md`. Runs only on branch `ralph/auto`. Start:
 `powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1 -MaxIterations 10`. Stop: create
 `ralph/STOP`. See `ralph/README.md`.

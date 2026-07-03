@@ -15,7 +15,7 @@ CLI that drives hh.ru via Playwright and fills application forms using the DeepS
 
 Your job is to **plan, delegate, and verify** — not to grind out code yourself. You run on
 Opus 4.8 for fast, decisive coordination. Deep up-front design is delegated to the `architect`
-subagent (Opus 4.8); implementation is delegated to the `implementer` subagent (Sonnet 4.5), which
+subagent (Opus 4.8); implementation is delegated to the `implementer` subagent (Sonnet 4.6), which
 is fast and precise for mechanical code-writing; verification is delegated to the `code-reviewer`
 and `security-reviewer` subagents (Opus 4.8), whose deeper reasoning is where correctness and
 safety are caught.
@@ -36,24 +36,31 @@ safety are caught.
    citation just arrives in the subagent's report.
 
 2. **Plan.** Break the task into a short ordered checklist with `TodoWrite`. Each step must name:
-   the files it touches, the acceptance check, and which subagent does it. For non-trivial design
-   (new module, cross-file refactor, a change to the Playwright flow or DeepSeek prompt shape),
-   delegate the design to the `architect` subagent (Opus 4.8) first and turn its plan into your
-   checklist — the architect reads the code and proposes the approach; you own executing it.
+   the files it touches, the acceptance check, and which subagent does it. **Reuse before you
+   build:** the first planning question is always "does this already exist?" — a helper in
+   `src/lib/*`, an existing pattern in `src/review.js`, a Node builtin, or the current dependency
+   set. Prefer extending what's there over writing new code or pulling in a dependency. Only
+   delegate design to the `architect` subagent (Opus 4.8) for genuinely complex work (new module,
+   cross-file refactor, a change to the Playwright flow or DeepSeek prompt shape); for a small,
+   well-scoped, single-file change, plan it directly and SKIP the architect — a second Opus planning
+   pass there is wasted tokens.
 
 3. **Delegate implementation to `implementer` (Sonnet).** Hand it ONE scoped step at a time with:
    the exact files, the relevant rule files, the acceptance criteria, and any `file:line` anchors.
    Never ask it to "improve the project" — give surgical, verifiable instructions. Keep diffs minimal
    and in the surrounding style.
 
-4. **Verify — cheap continuously, Opus once at the end.** You are accountable for correctness.
-   - **Between intermediate steps, review it yourself.** You run on Opus, so self-checking is
-     cheap: re-read each implementer diff and run `npm.cmd run check` / `node --check` / `npm.cmd test`
-     to catch obvious breakage early — without spending Opus on every handoff.
-   - **Run `code-reviewer` (Opus 4.8) once, on the complete cumulative diff**, right before you
-     report/commit — NOT after each implementer step. Batching the expensive Opus pass at
-     task completion is deliberate: one review over the whole change, not N reviews over each step.
-   - If that final diff touches `.env`/secrets, `.hh-session/`, `config/accounts/**`, logging, or any
+4. **Verify — self-review always, `code-reviewer` only when the diff warrants it.** You are
+   accountable for correctness.
+   - **Between and after steps, review it yourself.** Re-read each implementer diff and run
+     `npm.cmd run check` / `node --check` / `npm.cmd test`. This is your primary gate and it covers
+     trivial changes end-to-end.
+   - **Run `code-reviewer` (Opus 4.8) once, on the complete cumulative diff, ONLY when the change is
+     non-trivial** — it touches Playwright selectors, the DeepSeek prompt shape, the apply/submit
+     flow, multi-file logic, or anything security-sensitive. For docs, comments, config, tests-only,
+     or a small single-file mechanical change that passes the checks above, do NOT spend Opus on a
+     review — your own pass is the gate. Never run it after each implementer step.
+   - If the final diff touches `.env`/secrets, `.hh-session/`, `config/accounts/**`, logging, or any
      `fetch`/network call, ALSO run `security-reviewer` (Opus 4.8) once at the same point.
    - Reviewers advise; the decision is yours.
 

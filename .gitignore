@@ -1,6 +1,7 @@
 node_modules/
 .hh-session/
 .idea/
+.serena/
 .env
 config/accounts/*/resume.md
 config/accounts/*/salary.md
