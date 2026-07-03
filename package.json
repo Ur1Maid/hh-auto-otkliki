@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "main": "src/electron-main.js",
   "description": "Human-in-the-loop helper for reviewing HH.ru vacancies with a saved Playwright session.",
   "scripts": {
     "login": "node src/login.js",
@@ -13,6 +14,9 @@
     "electron": "electron src/electron-main.js",
     "ui:dev": "vite",
     "ui:build": "vite build",
+    "dist:dir": "npm run ui:build && electron-builder --dir",
+    "dist:portable": "npm run ui:build && electron-builder --win portable",
+    "dist": "npm run ui:build && electron-builder --win nsis portable",
     "check": "node src/check.js",
     "test": "node --test",
     "lint": "eslint .",
@@ -30,6 +34,7 @@
     "@preact/signals": "^2.9.2",
     "c8": "^11.0.0",
     "electron": "^43.0.0",
+    "electron-builder": "^26.0.0",
     "eslint": "^10.5.0",
     "preact": "^10.29.3",
     "vite": "^8.1.3"

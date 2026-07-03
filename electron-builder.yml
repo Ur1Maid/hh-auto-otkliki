@@ -1,0 +1,30 @@
+# electron-builder — упаковка панели hh-auto-otkliki в .exe (Mp3).
+# Конфиг вынесен в отдельный файл, чтобы правки package.json (пути/Playwright
+# в соседних майлстоунах) не конфликтовали со сборочной секцией.
+#
+# Сборка: npm run ui:build (рендерер → src/ui/dist) выполняется первым в npm-скриптах
+# dist/dist:dir/dist:portable, затем electron-builder. Точка входа — main из package.json
+# (src/electron-main.js, ESM; Electron 43 поддерживает ESM main).
+appId: ru.hhauto.panel
+productName: HH-Auto-Otkliki
+directories:
+  output: dist_electron
+# Что кладём в asar: рантайм src (включая собранный src/ui/dist) + package.json.
+# Исходники рендерера (src/ui/src) и тесты в дистрибутив не нужны.
+files:
+  - "src/**/*"
+  - "package.json"
+  - "!src/ui/src/**/*"
+  - "!**/*.test.mjs"
+  - "!test/**/*"
+asar: true
+# Playwright тянет нативку/лаунчер — из asar их надёжнее держать распакованными.
+# (Бинарники браузера — отдельная тема Mp2: они не в node_modules, а в кэше
+#  ms-playwright; для v1 предполагается системный Chrome через HH_BROWSER_CHANNEL.)
+asarUnpack:
+  - "**/node_modules/playwright/**"
+  - "**/node_modules/playwright-core/**"
+win:
+  # Кастомная иконка не задана — используется дефолтная Electron (add build/icon.ico when needed).
+  # Таргет переопределяется флагом в npm-скриптах (--dir | --win portable | --win nsis portable).
+  target: dir

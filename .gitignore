@@ -31,6 +31,7 @@ ralph/logs/
 ralph/STOP
 ralph/runs/
 src/ui/dist/
+dist_electron/
 
 # Daemon control file (transient)
 DAEMON_STOP
