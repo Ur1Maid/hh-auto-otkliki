@@ -13,12 +13,14 @@ export function AppShell({ children }) {
     <div class="shell">
       <aside class="sidebar">
         <div class="sidebar-brand">hh-auto-otkliki</div>
-        <nav class="sidebar-nav">
-          {ROUTES.map((r) => (
+        <nav class="sidebar-nav" aria-label="Разделы">
+          {ROUTES.map((r, i) => (
             <a
               key={r.id}
               href={'#/' + r.id}
               class={'nav-item' + (r.id === route.value ? ' nav-item--active' : '')}
+              aria-current={r.id === route.value ? 'page' : undefined}
+              title={r.title + ' — Alt+' + (i + 1)}
             >
               {r.title}
             </a>
@@ -33,7 +35,8 @@ export function AppShell({ children }) {
             {theme.value === 'dark' ? '☾ Тёмная' : '☀ Светлая'}
           </button>
         </header>
-        <main class="content">{children}</main>
+        {/* key={route} пересоздаёт контент на переход — проигрывает view-in (app.css, M26.2) */}
+        <main class="content" key={route.value}>{children}</main>
       </div>
     </div>
   );

@@ -83,8 +83,52 @@
   font-size: var(--fs-lg);
 }
 
+/* Микроанимация смены раздела (M26.2): AppShell пересоздаёт .content по key={route} —
+ * анимация проигрывается на каждый переход; prefers-reduced-motion гасится в base.css. */
 .content {
   padding: var(--sp-5);
+  animation: view-in var(--dur) var(--ease);
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Адаптив под узкое окно (M26.2): сайдбар складывается в верхнюю полосу с горизонтальной
+ * прокруткой навигации; контент внутри видов уже адаптивен (flex-wrap / auto-fill-гриды). */
+@media (max-width: 720px) {
+  .shell {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sidebar-nav {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: var(--sp-2);
+  }
+
+  .sidebar-foot {
+    display: none;
+  }
+
+  .content {
+    padding: var(--sp-3);
+  }
 }
 
 /* App-расширения поверх канона (компонентов, которых нет в design/components.css) */

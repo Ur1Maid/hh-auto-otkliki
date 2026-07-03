@@ -22,7 +22,7 @@
   /* Текст */
   --fg: #e8eaf0;
   --fg-muted: #a7adbb;
-  --fg-subtle: #6d7482;
+  --fg-subtle: #828a9b; /* ≥4.5:1 на surface/elevated (WCAG AA, M26.2) */
 
   /* Акцент */
   --accent: #4da3ff;
@@ -102,7 +102,7 @@
   /* Текст */
   --fg: #1b2330;
   --fg-muted: #5b6472;
-  --fg-subtle: #8b93a1;
+  --fg-subtle: #616b7c; /* ≥4.5:1 на surface/inset (WCAG AA, M26.2) */
 
   /* Акцент */
   --accent: #2a7de1;

@@ -29,12 +29,22 @@ export const route = signal(parseHash(location.hash));
 
 let initialized = false;
 
-/** Подписка на hashchange (идемпотентно, как initTheme/startDataLayer). */
+/** Подписка на hashchange + шорткаты Alt+1..7 (идемпотентно, как initTheme/startDataLayer). */
 export function initRouter() {
   if (initialized) return;
   initialized = true;
   window.addEventListener('hashchange', () => {
     route.value = parseHash(location.hash);
+  });
+  // Клавиатурные шорткаты (M26.2): Alt+цифра → раздел в порядке сайдбара; голый Alt —
+  // чтобы не пересекаться с вводом текста и системными сочетаниями.
+  window.addEventListener('keydown', (e) => {
+    if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const n = Number(e.key);
+    if (Number.isInteger(n) && n >= 1 && n <= ROUTES.length) {
+      e.preventDefault();
+      navigate(ROUTES[n - 1].id);
+    }
   });
 }
 

@@ -2,7 +2,9 @@
 //
 // Потребляют классы `.cui-*` дизайн-системы (design/components.css, интеграция — M26.1;
 // app-расширения без канона — app.css). Цвета в JSX не хардкодятся — только классы/токены;
-// примитивы stateless, состояние держат вызывающие.
+// примитивы stateless (Modal держит лишь Esc-подписку), состояние держат вызывающие.
+
+import { useEffect } from 'preact/hooks';
 
 /** Карточка-контейнер: опциональные заголовок/действия в шапке, контент в теле. */
 export function Card({ title, actions, children }) {
@@ -127,8 +129,16 @@ export function Toast({ kind = 'info', message, onClose }) {
   );
 }
 
-/** Модальное окно поверх бэкдропа; open=false → ничего не рендерит. */
+/** Модальное окно поверх бэкдропа; open=false → ничего не рендерит. Esc закрывает (M26.2). */
 export function Modal({ open, title, onClose, actions, children }) {
+  useEffect(() => {
+    if (!open || !onClose) return undefined;
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
   if (!open) return null;
   return (
     <div class="cui-modal-backdrop" onClick={onClose}>
@@ -282,7 +292,7 @@ export function ChartCard({ title, actions, height = 220, onCanvas, children }) 
         </header>
       )}
       <div class="cui-chart-card__canvas" style={{ height: height + 'px' }}>
-        <canvas ref={(el) => onCanvas && onCanvas(el)} />
+        <canvas role="img" aria-label={title} ref={(el) => onCanvas && onCanvas(el)} />
       </div>
       {children}
     </section>

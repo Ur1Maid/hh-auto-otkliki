@@ -41,11 +41,15 @@ const VIEWS = {
 
 function App() {
   const View = VIEWS[route.value] || Dashboard;
+  // ToastHost — вне AppShell (M26.2): фиксированный оверлей не пересоздаётся при смене
+  // раздела (key на .content), тосты не мигают повторной анимацией входа.
   return (
-    <AppShell>
-      <View />
+    <>
+      <AppShell>
+        <View />
+      </AppShell>
       <ToastHost />
-    </AppShell>
+    </>
   );
 }
 
