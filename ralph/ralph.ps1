@@ -11,7 +11,7 @@
 
 .PARAMETER MaxIterations  Максимум итераций (защита от runaway). По умолчанию 30.
 .PARAMETER Model          Модель оркестратора (главный цикл играет роль orchestrator). По умолчанию
-                          claude-fable-5 (Fable планирует/делегирует; субагенты implementer=Sonnet 5,
+                          claude-opus-4-8 (Opus планирует/делегирует; субагенты implementer=Sonnet 4.5,
                           ревьюеры=Opus 4.8 — по своим frontmatter в .claude/agents).
 .PARAMETER Branch         Ветка разработки. По умолчанию ralph/auto (в главном дереве). Любая другая
                           ветка (🔀 SPLIT-майлстоун) АВТОМАТИЧЕСКИ гонится в собственном git worktree
@@ -27,7 +27,7 @@
 #>
 param(
   [int]$MaxIterations = 30,
-  [string]$Model = "claude-fable-5",
+  [string]$Model = "claude-opus-4-8",
   [string]$Branch = "ralph/auto",
   [switch]$Yolo
 )

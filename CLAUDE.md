@@ -18,21 +18,21 @@ using the **DeepSeek** API. Multi-account, human-in-the-loop. No build step; pur
   candidate prefs woven into prompts); sessions in `.hh-session/`; logs in `logs/*.jsonl`
   (incl. `alerts.jsonl`); shared vacancy score-cache in `data/score-cache.json`; DeepSeek KB in `data/`.
 
-## Agents — Fable plans, Sonnet writes, Opus verifies
+## Agents — Opus plans, Sonnet writes, Opus verifies
 Defined in `.claude/agents/`. For any non-trivial change, delegate through this pipeline:
 
-1. **`architect`** (Fable 5) — designs the approach up front: reads code + rules, returns a
+1. **`architect`** (Opus 4.8) — designs the approach up front: reads code + rules, returns a
    build-ready plan. Read-only; no product code.
-2. **`orchestrator`** (Fable 5) — plans, decomposes, delegates, and is accountable for verification.
+2. **`orchestrator`** (Opus 4.8) — plans, decomposes, delegates, and is accountable for verification.
    Reads code/logs **via subagents only** — never dumps files into its own long-lived context.
-3. **`implementer`** (Sonnet 5) — writes the actual code from a scoped spec.
+3. **`implementer`** (Sonnet 4.5) — writes the actual code from a scoped spec.
 4. **`code-reviewer`** (Opus 4.8) — correctness/resilience/prompt-integrity gate; runs **once per
    completed task / Ralph iteration**, over the whole diff (batched — not after each implementer step).
 5. **`security-reviewer`** (Opus 4.8) — runs at the same completion point when secrets / `.hh-session/`
    / account PII / logging / network are touched.
 
-Rule of thumb: **Fable designs & coordinates, Sonnet implements, Opus checks.** Between steps the
-orchestrator (Fable) self-reviews cheaply; the expensive Opus pass runs once on the full diff before
+Rule of thumb: **Opus designs & coordinates, Sonnet implements, Opus checks.** Between steps the
+orchestrator (Opus) self-reviews cheaply; the expensive Opus pass runs once on the full diff before
 commit — so no implementer output ships without a code-review pass and the orchestrator's own checks.
 
 ## Rules — `.claude/rules/`
@@ -76,8 +76,8 @@ prune stale ones. User-level memory is for user preferences, instincts for codeb
 
 ## Ralph — autonomous loop
 `ralph/` holds an autonomous Ralph loop. It runs headless `claude` repeatedly on `ralph/PROMPT.md`:
-each iteration picks one task from `ralph/ROADMAP.md`, implements it (Fable 5 architects &
-orchestrates → Sonnet 5 implements → Opus 4.8 reviews once on the full iteration diff), runs
+each iteration picks one task from `ralph/ROADMAP.md`, implements it (Opus 4.8 architects &
+orchestrates → Sonnet 4.5 implements → Opus 4.8 reviews once on the full iteration diff), runs
 `npm test`, commits, and ticks `[x]`. Shared state lives in
 `ROADMAP.md` / `PROGRESS.md`. Runs only on branch `ralph/auto`. Start:
 `powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1 -MaxIterations 10`. Stop: create

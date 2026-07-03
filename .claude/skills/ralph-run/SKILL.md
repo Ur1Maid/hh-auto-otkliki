@@ -33,7 +33,7 @@ git worktree list                  # where each branch lives
 ## Start
 ```powershell
 powershell -ExecutionPolicy Bypass -File ralph\ralph.ps1 -Branch ralph/<name> -MaxIterations 10
-# defaults: -MaxIterations 30, -Model claude-fable-5, -Branch ralph/auto
+# defaults: -MaxIterations 30, -Model claude-opus-4-8, -Branch ralph/auto
 ```
 The script itself parks the main tree on `ralph/auto`, creates the worktree if missing, and writes
 the registry entry.
