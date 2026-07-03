@@ -1,3 +1,10 @@
+---
+paths:
+  - "src/**"
+  - "test/**"
+  - ".github/workflows/**"
+---
+
 # Testing & quality rules
 
 Adapted from ECC's `node.md` (test/lint/coverage discipline), tuned to this repo's minimal

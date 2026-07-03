@@ -1,3 +1,10 @@
+---
+paths:
+  - "src/browser.js"
+  - "src/login.js"
+  - "src/review.js"
+---
+
 # Playwright / hh.ru automation rules
 
 Applies to `src/browser.js`, `src/login.js`, and all DOM/flow code in `src/review.js`.

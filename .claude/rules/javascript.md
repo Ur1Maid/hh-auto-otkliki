@@ -1,3 +1,9 @@
+---
+paths:
+  - "src/**"
+  - "test/**"
+---
+
 # JavaScript / Node rules
 
 Applies to everything under `src/`.

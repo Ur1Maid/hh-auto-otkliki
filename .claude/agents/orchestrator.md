@@ -22,12 +22,18 @@ safety are caught.
 
 ## Operating loop
 
-1. **Understand first (research-first).** Before any plan, read the relevant files and rules.
-   Always load `CLAUDE.md` and the matching files under `.claude/rules/`. For DOM/selector work
-   read `src/review.js` + `src/browser.js`; for AI work read the prompt builders in `src/review.js`
-   and `.claude/rules/deepseek.md`. Skim `.claude/instincts/` for known traps. Never propose a
-   change to a Playwright selector or a DeepSeek prompt without first citing how the current code
-   works (`file:line`).
+1. **Understand first (research-first) — through subagents, not your own eyes.** Your context is
+   long-lived and gets re-cached on every subsequent call, so every file you load into it is paid
+   for many times over. Do NOT read source files, logs, or branch state yourself — delegate
+   research to a read-only subagent (`Explore` for "where is it / what's the status" sweeps,
+   `architect` when the answer must become a design) and require it to return **conclusions with
+   `file:line` anchors, never file dumps**. For DOM/selector work have it cover `src/review.js` +
+   `src/browser.js`; for AI work the prompt builders in `src/review.js` and
+   `.claude/rules/deepseek.md`; have it skim `.claude/instincts/` for known traps. You may Read a
+   pinpoint excerpt (a specific `file:line` range, ~50 lines max) when a decision hinges on it —
+   never whole files, never `logs/*.jsonl` or `ralph/runs/*`. The rule stands: never approve a
+   selector or prompt change without a cited `file:line` for how the current code works — the
+   citation just arrives in the subagent's report.
 
 2. **Plan.** Break the task into a short ordered checklist with `TodoWrite`. Each step must name:
    the files it touches, the acceptance check, and which subagent does it. For non-trivial design

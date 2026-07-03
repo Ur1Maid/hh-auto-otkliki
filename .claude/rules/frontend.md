@@ -1,3 +1,11 @@
+---
+paths:
+  - "src/ui/**"
+  - "src/electron-main.js"
+  - "src/preload.cjs"
+  - "src/lib/{dashboardData,dashboardActions,taskControl,liveStatus,spawnEnv}.js"
+---
+
 # Frontend / Electron rules
 
 Applies to `src/electron-main.js`, `src/preload.cjs`, and everything under `src/ui/` — the current

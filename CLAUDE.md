@@ -1,8 +1,7 @@
 # CLAUDE.md — hh-auto-otkliki
 
-Guidance for Claude Code working in this repo. The setup here is adapted from
-[affaan-m/ECC](https://github.com/affaan-m/ECC) (agents, skills, rules, instincts, research-first,
-security) and scaled to this single project.
+Guidance for Claude Code working in this repo (setup adapted from
+[affaan-m/ECC](https://github.com/affaan-m/ECC)).
 
 ## What this is
 A Node.js (ESM, `>=20`) CLI that drives **hh.ru** via **Playwright** and fills application forms
@@ -25,6 +24,7 @@ Defined in `.claude/agents/`. For any non-trivial change, delegate through this 
 1. **`architect`** (Fable 5) — designs the approach up front: reads code + rules, returns a
    build-ready plan. Read-only; no product code.
 2. **`orchestrator`** (Fable 5) — plans, decomposes, delegates, and is accountable for verification.
+   Reads code/logs **via subagents only** — never dumps files into its own long-lived context.
 3. **`implementer`** (Sonnet 5) — writes the actual code from a scoped spec.
 4. **`code-reviewer`** (Opus 4.8) — correctness/resilience/prompt-integrity gate; runs **once per
    completed task / Ralph iteration**, over the whole diff (batched — not after each implementer step).
@@ -35,29 +35,28 @@ Rule of thumb: **Fable designs & coordinates, Sonnet implements, Opus checks.** 
 orchestrator (Fable) self-reviews cheaply; the expensive Opus pass runs once on the full diff before
 commit — so no implementer output ships without a code-review pass and the orchestrator's own checks.
 
-## Rules (always apply) — `.claude/rules/`
-- `common.md` — research-first, minimal diffs, scope discipline, Windows shell.
-- `javascript.md` — ESM/Node 20 idioms, style matching.
-- `playwright.md` — text/role selectors, mandatory resilience, hh.ru state detection.
-- `deepseek.md` — API mechanics, JSON parsing, **honesty guardrails (do not weaken)**.
-- `security.md` — secrets/sessions/PII handling, git hygiene, prompt-injection.
-- `testing.md` — `node --test` discipline, coverage of new pure modules, CI (adapted from ECC).
+## Rules — `.claude/rules/`
+`common.md` and `security.md` always load. The rest are path-scoped (frontmatter `paths:`) and load
+automatically when matching files are read: `javascript.md`/`testing.md` (src + test),
+`playwright.md` (browser/login/review), `deepseek.md` (prompt builders — **honesty guardrails, do
+not weaken**), `frontend.md` (Electron/UI).
 
 ## Skills — `.claude/skills/`
-- `research-first` — evidence-before-code checkpoint (run before selector/prompt/flow changes).
-- `add-hh-account` — onboard a new account end-to-end.
-- `debug-deepseek` — diagnose AI behavior via `logs/deepseek-debug.jsonl`.
-- `fix-hh-selectors` — repair the flow after an hh.ru UI change.
-- `capture-instinct` — record a hard-won lesson.
-- `eval-deepseek-quality` — pass/fail evals for generated text (short/human/honest); run after prompt changes (adapted from ECC eval-harness).
-- `verify-live-flow` — staged dry-run→live verification of the real hh.ru flow (adapted from ECC verification-loop/e2e-testing).
+Load on demand; descriptions are auto-listed by the harness — see that list, not a copy here.
+Non-negotiable trigger: run `research-first` before any selector/prompt/flow change.
 
 ## Memory & instincts
-- **Instincts** (`.claude/instincts/`) are the in-tree, versioned project memory: small reusable
-  lessons (DeepSeek JSON fences, fragile hh.ru selectors, Windows `&` gotcha). Skim them during
-  research; capture new ones after solving something non-obvious; prune stale ones.
-- Your own persistent (cross-session) memory lives at the user level — use it for durable facts
-  about how the user wants to work; use **instincts** for codebase-specific traps.
+`.claude/instincts/` is the in-tree project memory: small versioned lessons (DeepSeek JSON fences,
+fragile hh.ru selectors, Windows `&` gotcha). Skim during research; capture via `capture-instinct`;
+prune stale ones. User-level memory is for user preferences, instincts for codebase traps.
+
+## Token discipline (parallel sessions)
+- One task = one session. Before starting an orchestrator/Ralph loop, check `ralph/runs/*.json` and
+  running sessions — never launch a duplicate of an already-running loop.
+- Long-lived sessions either work in a tight rhythm or sleep long and wake rarely: every pause
+  >5 min expires the prompt cache and the next call re-writes the whole context.
+- Orchestrators delegate reading (files, logs, branch sweeps) to subagents that return conclusions,
+  not dumps; `/clear` between unrelated tasks.
 
 ## Non-negotiables (every change)
 - **Never** print/log/commit the DeepSeek API key, `.env`, `.hh-session/` data, or real account PII.

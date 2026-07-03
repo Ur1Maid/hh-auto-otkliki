@@ -1,3 +1,10 @@
+---
+paths:
+  - "src/review.js"
+  - "src/lib/replyGenerate.js"
+  - "data/**"
+---
+
 # DeepSeek / AI rules
 
 Applies to all prompt-building and model-calling code in `src/review.js`
