@@ -30,6 +30,24 @@ Why it's true — the observation/incident that established it, with file:line i
 Concrete code or a real case.
 ```
 
+## Index (keep in sync when adding/pruning)
+
+| Instinct | Tags |
+|---|---|
+| `check-runs-registry-before-start` | ralph, workflow, worktree |
+| `debug-redaction-is-key-name-only` | logging, security |
+| `deepseek-json-may-be-fenced` | deepseek, parsing |
+| `headless-ralph-needs-logged-in-claude` | ralph, claude-code, windows |
+| `hh-chatik-inline-not-iframe` | hh-ru, selectors |
+| `hh-chatik-thread-list-virtualized` | hh-ru, selectors |
+| `hh-closed-thread-no-composer` | hh-ru, messages |
+| `hh-data-qa-may-be-multivalue` | hh-ru, selectors |
+| `hh-resume-update-is-experience-edit` | hh-ru, resume |
+| `hh-selectors-text-based` | playwright, hh-ru, selectors |
+| `panel-daemon-spawned-no-stdin` | electron, daemon |
+| `windows-shell-ampersand` | windows, shell |
+| `worktree-isolation-for-parallel-branches` | git, worktree, ralph |
+
 ## Lifecycle (manual)
 - **Capture:** use the `capture-instinct` skill (or just add a file) right after solving something tricky.
 - **Confirm:** when an instinct helps again, bump `confidence`. When it's contradicted, lower it or fix it.
