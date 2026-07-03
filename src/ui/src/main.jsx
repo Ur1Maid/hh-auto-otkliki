@@ -1,5 +1,8 @@
 import { render } from 'preact';
-import './skeleton.css';
+import './design/tokens.css';
+import './design/base.css';
+import './design/components.css';
+import './app.css';
 import { startDataLayer, metrics, live, accounts, tasks } from './state/data.js';
 import { theme, initTheme } from './state/theme.js';
 import { toasts } from './state/toasts.js';

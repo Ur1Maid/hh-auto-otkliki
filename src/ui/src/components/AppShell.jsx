@@ -1,7 +1,7 @@
 // src/ui/src/components/AppShell.jsx — каркас окна: сайдбар с навигацией + топбар + контент.
 //
-// Стили — временный skeleton.css (самодостаточная ветка M22); классы дизайн-системы Cloud UI
-// заменят их при интеграции design-CSS в M26.
+// Стили — design/{tokens,base,components}.css + app.css (каркас окна и app-расширения,
+// интеграция дизайн-системы Cloud UI — M26.1).
 
 import { ROUTES, route } from '../router.js';
 import { theme, toggleTheme } from '../state/theme.js';
@@ -29,7 +29,7 @@ export function AppShell({ children }) {
       <div class="main">
         <header class="topbar">
           <h1 class="topbar-title">{current.title}</h1>
-          <button type="button" class="theme-toggle" onClick={toggleTheme} title="Переключить тему">
+          <button type="button" class="cui-btn cui-btn--ghost cui-btn--sm" onClick={toggleTheme} title="Переключить тему">
             {theme.value === 'dark' ? '☾ Тёмная' : '☀ Светлая'}
           </button>
         </header>

@@ -20,19 +20,19 @@ const statGridStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill,
 const chartGridStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '12px' };
 
 /** Цвета графиков из дизайн-токенов (без хардкода hex, frontend.md) — семантический паритет
- * со старой палитрой app.js:55-82: #4cafef/#7bd88f/#ffb454/#ff6b6b/#b48ead/#8a8f98/#56b6c2 →
- * --info/--ok/--warn/--err/--accent/--muted/--text. Читаются заново на каждый build(), чтобы
- * смена темы подхватилась на следующий тик данных (тот же нюанс, что donutColors в Live.jsx). */
+ * через канон design/tokens.css: --info/--success/--warning/--danger/--accent/--fg-muted/--fg.
+ * Читаются заново на каждый build(), чтобы смена темы подхватилась на следующий тик данных
+ * (тот же нюанс, что donutColors в Live.jsx). */
 function chartColors() {
   const cs = getComputedStyle(document.documentElement);
   return {
     info: cs.getPropertyValue('--info').trim(),
-    ok: cs.getPropertyValue('--ok').trim(),
-    warn: cs.getPropertyValue('--warn').trim(),
-    err: cs.getPropertyValue('--err').trim(),
+    ok: cs.getPropertyValue('--success').trim(),
+    warn: cs.getPropertyValue('--warning').trim(),
+    err: cs.getPropertyValue('--danger').trim(),
     accent: cs.getPropertyValue('--accent').trim(),
-    muted: cs.getPropertyValue('--muted').trim(),
-    text: cs.getPropertyValue('--text').trim(),
+    muted: cs.getPropertyValue('--fg-muted').trim(),
+    text: cs.getPropertyValue('--fg').trim(),
     border: cs.getPropertyValue('--border').trim(),
   };
 }
@@ -131,7 +131,7 @@ export function History() {
     <section>
       <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
         <h2>История</h2>
-        <span style={{ color: 'var(--muted)', fontSize: '12px' }}>
+        <span style={{ color: 'var(--fg-muted)', fontSize: '12px' }}>
           {'обновлено ' + new Date(m.generatedAt).toLocaleString('ru')}
         </span>
         {refreshBtn}
@@ -153,7 +153,7 @@ export function History() {
 
       <Card title="Алерты">
         {!alerts || !alerts.recent || !alerts.recent.length ? (
-          <div style={{ color: 'var(--muted)' }}>Алертов нет — всё спокойно.</div>
+          <div style={{ color: 'var(--fg-muted)' }}>Алертов нет — всё спокойно.</div>
         ) : (
           alerts.recent.map((x, i) => {
             const when = x.at ? new Date(x.at).toLocaleString('ru') : '—';
@@ -163,7 +163,7 @@ export function History() {
                   {x.level === 'critical' ? 'CRIT' : 'WARN'}
                 </Badge>
                 <span>{x.message}</span>
-                <span style={{ color: 'var(--muted)', fontSize: '12px' }}>{when}</span>
+                <span style={{ color: 'var(--fg-muted)', fontSize: '12px' }}>{when}</span>
               </div>
             );
           })

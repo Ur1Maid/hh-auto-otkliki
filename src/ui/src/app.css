@@ -1,0 +1,147 @@
+/* src/ui/src/app.css — стили уровня приложения (M26.1).
+ *
+ * Два назначения:
+ *  1) каркас окна (сайдбар/топбар/контент) — геометрия своя, цвета только через токены
+ *     дизайн-системы (design/tokens.css);
+ *  2) app-расширения поверх design/components.css — классы, которых нет в каноне M23
+ *     (карточки-действия, точка-обёртка, пустая ячейка таблицы, крестик тоста/модалки,
+ *     стопка скелетонов).
+ *
+ * Подключается последним, после design/{tokens,base,components}.css (main.jsx).
+ */
+
+/* Каркас: сайдбар + колонка топбар/контент */
+
+.shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+.sidebar {
+  width: 200px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border-right: 1px solid var(--border);
+}
+
+.sidebar-brand {
+  padding: var(--sp-4);
+  font-weight: var(--fw-semibold);
+  font-size: var(--fs-sm);
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--sp-2);
+  gap: 2px;
+}
+
+.nav-item {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-sm);
+  color: var(--fg-muted);
+  text-decoration: none;
+  font-size: var(--fs-base);
+  transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+}
+
+.nav-item:hover {
+  color: var(--fg);
+}
+
+.nav-item--active {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.sidebar-foot {
+  margin-top: auto;
+  padding: var(--sp-3) var(--sp-4);
+  color: var(--fg-subtle);
+  font-size: var(--fs-xs);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--sp-3) var(--sp-5);
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar-title {
+  font-size: var(--fs-lg);
+}
+
+.content {
+  padding: var(--sp-5);
+}
+
+/* App-расширения поверх канона (компонентов, которых нет в design/components.css) */
+
+.cui-card-actions {
+  display: flex;
+  gap: var(--sp-2);
+  align-items: center;
+}
+
+.cui-dot-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-sm);
+}
+
+.cui-dot-label {
+  color: var(--fg-muted);
+}
+
+.cui-table-empty {
+  color: var(--fg-muted);
+  text-align: center;
+}
+
+.cui-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+}
+
+.cui-toast-message {
+  flex: 1;
+}
+
+.cui-toast-close,
+.cui-modal-close {
+  border: none;
+  background: none;
+  color: var(--fg-muted);
+  cursor: pointer;
+  padding: 0;
+  font-size: var(--fs-md);
+}
+
+.cui-toast-close:hover,
+.cui-modal-close:hover {
+  color: var(--fg);
+}
+
+.cui-empty__actions {
+  margin-top: var(--sp-4);
+}
+
+.cui-skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}

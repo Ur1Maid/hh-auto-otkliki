@@ -43,16 +43,16 @@ function livenessKind(state) {
 }
 
 // Цвета доната из дизайн-токенов (без хардкода hex, frontend.md): семантический паритет
-// со старыми #7bd88f/#8a8f98/#4cafef/#ff6b6b — sent/skipped/alreadyApplied/errors → --ok/--muted/
-// --info/--err (skeleton.css, M22-M26 временная палитра). Читаем свежими значениями на каждый
-// вызов, чтобы смена темы подхватилась на следующем обновлении данных.
+// sent/skipped/alreadyApplied/errors → --success/--fg-muted/--info/--danger (канон,
+// design/tokens.css). Читаем свежими значениями на каждый вызов, чтобы смена темы подхватилась
+// на следующем обновлении данных.
 function donutColors() {
   const cs = getComputedStyle(document.documentElement);
   return [
-    cs.getPropertyValue('--ok').trim(),
-    cs.getPropertyValue('--muted').trim(),
+    cs.getPropertyValue('--success').trim(),
+    cs.getPropertyValue('--fg-muted').trim(),
     cs.getPropertyValue('--info').trim(),
-    cs.getPropertyValue('--err').trim(),
+    cs.getPropertyValue('--danger').trim(),
   ];
 }
 
@@ -120,8 +120,8 @@ function MiniDonut({ counts }) {
 }
 
 // Скролл/подсветка карточки аккаунта в «Управлении» из призыва «→ Войти» (парность
-// scrollToLogin, app.js:371-382). Класс ctl-highlight из skeleton.css здесь не наш — временную
-// подсветку делаем инлайн-outline на токене акцента (M24.2).
+// scrollToLogin, app.js:371-382). Класса ctl-highlight в каноне нет — подсветку делаем
+// инлайн-outline на токене акцента (M24.2).
 function goLogin(acc) {
   navigate('tasks');
   // Ждём перерисовку «Управления» после смены маршрута.
