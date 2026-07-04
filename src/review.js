@@ -39,6 +39,7 @@ import { cacheKey, getCached, hashResume, loadCache, saveCache, setCached } from
 import { coverLetterRequired } from './lib/coverLetter.js';
 import { isAlreadyApplied } from './lib/applied.js';
 import { isLimitReached } from './lib/limit.js';
+import { isLimitActive, limitResetAt, markLimitHit, loadLimitState, saveLimitState } from './lib/limitState.js';
 import { isSubmitAllowed } from './lib/applyGuard.js';
 import { REQUIRED_MANUAL_PATTERNS, RESPONSE_BUTTON_TEXTS, APPLICATION_FLOW_BUTTON_TEXTS } from './lib/selectors.js';
 import { createRunSummary } from './lib/runSummary.js';
@@ -101,6 +102,8 @@ const CAPTCHA_MAX_EMPTY_ROUNDS = 3;
 const deepSeekDebugPath = path.join(logsDir, 'deepseek-debug.jsonl');
 const scoreCachePath = path.join(dataDir, 'score-cache.json');
 const appliedCachePath = path.join(dataDir, 'applied-cache.json');
+// M36.2: персист «дневной лимит откликов hh.ru достигнут» по аккаунту (limitState). В logs/, git-ignored.
+const limitStatePath = path.join(logsDir, 'limit-state.json');
 
 function parseArgs(argv) {
   const args = {
@@ -2069,6 +2072,26 @@ async function collectVacanciesForAccount(page, args, account) {
 }
 
 async function processAccount(account, args, sharedDeepSeekContext) {
+  // M36.2: дневной лимит откликов hh.ru «липкий» на 24ч (limitState, замечен предыдущим прогоном).
+  // Пока он активен, запускать браузер и DeepSeek бессмысленно — hh.ru всё равно не даст откликнуться.
+  // Лог + хартбит state='limit' (ts=resetAt как подсказка «активно до…») и ранний выход БЕЗ
+  // launchBrowser: 0 браузера, 0 токенов. Файл в scope всей функции — переиспользуется при limit_reached ниже.
+  const now = new Date();
+  const limitState = await loadLimitState(limitStatePath);
+  if (isLimitActive(limitState, account, now)) {
+    const resetAt = limitResetAt(limitState, account);
+    console.log(`[${account}] Лимит откликов hh.ru активен до ${resetAt} — прогон пропущен.`);
+    await writeHeartbeatFile(account, {
+      task: 'apply',
+      phase: RUN_PHASES.DONE,
+      index: 0,
+      total: null,
+      lastEvent: 'limit_reached',
+      state: 'limit',
+      ts: resetAt,
+    });
+    return;
+  }
   const deepSeekContext = await buildDeepSeekContextForAccount(account, sharedDeepSeekContext);
   const resumeUpgradeCollector = args.upgradeResume ? createResumeUpgradeCollector(account) : null;
   const scoreCache = await loadCache(scoreCachePath);
@@ -2239,6 +2262,10 @@ async function processAccount(account, args, sharedDeepSeekContext) {
         // Хартбит несёт state='limit' (UI-badge «Лимит откликов» проводится в M14.3),
         // прогон gracefully останавливается (break, не throw; finally ниже закрывает браузер).
         if (result.status === 'limit_reached') {
+          // M36.2: персистим момент лимита (resetAt = +24ч) — следующий прогон/тик демона
+          // пропустится гейтом в начале processAccount до сброса. merge-save не теряет параллельные аккаунты.
+          markLimitHit(limitState, account, new Date().toISOString());
+          await saveLimitState(limitStatePath, limitState);
           await writeHeartbeatFile(account, {
             task: 'apply',
             phase: currentPhase,
