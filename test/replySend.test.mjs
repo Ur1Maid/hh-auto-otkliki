@@ -17,34 +17,64 @@ import {
  *   editable?: boolean,
  *   enabled?: boolean,
  *   clickThrows?: boolean,
+ *   composerAppears?: boolean,
  * }} [config]
  */
-function makeMockFrame({ editable = true, enabled = true, clickThrows = false } = {}) {
+function makeMockFrame({ editable = true, enabled = true, clickThrows = false, composerAppears = true } = {}) {
   const calls = {
     locatorArgs: [],   // аргументы каждого вызова frame.locator(...)
     fill: [],          // аргументы каждого вызова textarea.fill(text)
     click: 0,          // количество вызовов button.click()
     isEditable: 0,
     isEnabled: 0,
+    waitFor: 0,        // ожидание появления composer (sendReply ждёт visible до isEditable)
   };
 
-  function makeLocator(_selector) {
+  function makeLocator(selector) {
+    // calls.click считает только клики КНОПКИ отправки: sendReply дополнительно кликает
+    // textarea для фокуса перед вводом — это не «отправка», в счётчик не идёт.
+    const isSendButton = /do-send-message/.test(selector);
     return {
+      waitFor() {
+        calls.waitFor += 1;
+        return composerAppears
+          ? Promise.resolve()
+          : Promise.reject(new Error('composer не появился (закрытый тред)'));
+      },
       isEditable() {
         calls.isEditable += 1;
         return Promise.resolve(editable);
       },
-      fill(text) {
+      // sendReply вводит текст pressSequentially (реальные клавиатурные события — React
+      // hh.ru не всегда видит fill); мок пишет в calls.fill — семантика «текст введён».
+      pressSequentially(text) {
         calls.fill.push(text);
         return Promise.resolve();
+      },
+      fill() {
+        // очистка перед вводом ('') — не считаем вводом текста
+        return Promise.resolve();
+      },
+      // после успешной отправки chatik очищает textarea — мок отражает это по клику кнопки
+      inputValue() {
+        return Promise.resolve(calls.click > 0 && !clickThrows ? '' : (calls.fill[0] || ''));
       },
       isEnabled() {
         calls.isEnabled += 1;
         return Promise.resolve(enabled);
       },
       click() {
+        if (!isSendButton) return Promise.resolve(); // фокус-клик textarea — не отправка
         calls.click += 1;
         if (clickThrows) throw new Error('клик провалился');
+        return Promise.resolve();
+      },
+      // фолбэк-путь sendReply при непробиваемом hit-тесте; в моке — как клик
+      dispatchEvent(type) {
+        if (isSendButton && type === 'click') {
+          calls.click += 1;
+          if (clickThrows) throw new Error('dispatch провалился');
+        }
         return Promise.resolve();
       },
     };
@@ -276,6 +306,16 @@ test('sendReply composer не editable: fill и click НЕ вызваны; reaso
   assert.equal(calls.click, 0, 'click НЕ должен быть вызван при не-editable textarea');
 });
 
+test('sendReply composer не появился (закрытый тред): waitFor истёк → reason:"composer_not_editable", fill/click НЕ вызваны', async () => {
+  const { frame, calls } = makeMockFrame({ composerAppears: false });
+  const result = await sendReply(frame, 'Привет', { confirmed: true });
+  assert.equal(result.sent, false);
+  assert.equal(result.reason, 'composer_not_editable');
+  assert.equal(calls.waitFor, 1, 'sendReply должен ждать появления composer');
+  assert.equal(calls.fill.length, 0);
+  assert.equal(calls.click, 0);
+});
+
 test('sendReply кнопка disabled: fill вызван, click НЕ вызван; reason:"send_button_disabled"', async () => {
   const { frame, calls } = makeMockFrame({ enabled: false });
   const result = await sendReply(frame, 'Текст', { confirmed: true });
@@ -289,14 +329,14 @@ test('sendReply кнопка disabled: fill вызван, click НЕ вызва�
 // sendReply — обработка исключений
 // ---------------------------------------------------------------------------
 
-test('sendReply click бросает: reason:"send_failed", наружу не бросает', async () => {
+test('sendReply click бросает: точный reason:"click_failed", наружу не бросает', async () => {
   const { frame } = makeMockFrame({ clickThrows: true });
   let result;
   await assert.doesNotReject(async () => {
     result = await sendReply(frame, 'Текст', { confirmed: true });
   });
   assert.equal(result.sent, false);
-  assert.equal(result.reason, 'send_failed');
+  assert.equal(result.reason, 'click_failed');
 });
 
 // ---------------------------------------------------------------------------

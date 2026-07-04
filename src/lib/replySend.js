@@ -113,23 +113,68 @@ export async function sendReply(frame, text, opts = {}) {
   try {
     const sel = opts.selectors ?? CHAT_SELECTORS.composer;
 
-    // Проверяем доступность textarea.
+    // ЖДЁМ composer (чинили composer_not_editable на всех тредах, 2026-07-04): после прямого
+    // goto на /chat/<id> поле ввода монтируется позже сообщений — мгновенный isEditable ловил
+    // «ещё не готов» и валил отправку. У закрытого треда composer не появится вовсе
+    // (hh-closed-thread-no-composer) — waitFor честно истечёт и вернём прежний reason.
     const textarea = frame.locator(sel.newMessageText);
-    const editable = await textarea.isEditable().catch(() => false);
+    const appeared = await textarea
+      .waitFor({ state: 'visible', timeout: 7000 })
+      .then(() => true)
+      .catch(() => false);
+    const editable = appeared && await textarea.isEditable().catch(() => false);
     if (!editable) {
       return { sent: false, reason: 'composer_not_editable' };
     }
 
-    await textarea.fill(text);
+    // РЕАЛЬНЫЙ ввод вместо fill (чинили click_failed, живой DOM 2026-07-04): кнопка отправки
+    // hh.ru disabled, пока React не увидит ВВОД; программный fill он замечает не всегда.
+    // pressSequentially шлёт честные клавиатурные события на каждый символ.
+    // Явные таймауты — инстинкт playwright-click-needs-explicit-timeout.
+    try {
+      await textarea.click({ timeout: 3000 }).catch(() => {}); // фокус (best-effort)
+      await textarea.fill('', { timeout: 3000 }).catch(() => {}); // чистый старт (не дублируем черновик)
+      await textarea.pressSequentially(text, { timeout: 15000 });
+    } catch {
+      return { sent: false, reason: 'fill_failed' };
+    }
 
-    // Проверяем доступность кнопки «Отправить».
+    // Ждём АКТИВАЦИИ кнопки (React включает её только увидев текст) — poll до ~2с.
     const button = frame.locator(sel.sendButton);
-    const enabled = await button.isEnabled().catch(() => true);
+    let enabled = false;
+    for (let i = 0; i < 8 && !enabled; i += 1) {
+      enabled = await button.isEnabled().catch(() => false);
+      if (!enabled) await new Promise((r) => setTimeout(r, 250));
+    }
     if (!enabled) {
       return { sent: false, reason: 'send_button_disabled' };
     }
 
-    await button.click();
+    // Клик: обычный путь может не пробить hit-тест (живой DOM: центр кнопки перекрыт DIV,
+    // pointer-events:none) → фолбэк dispatchEvent('click') — программный клик мимо hit-теста,
+    // обработчик React срабатывает (кнопка уже enabled).
+    try {
+      await button.click({ timeout: 3000 });
+    } catch {
+      let dispatched = false;
+      try {
+        await button.dispatchEvent('click');
+        dispatched = true;
+      } catch {
+        // и обычный клик, и программный dispatch не прошли
+      }
+      if (!dispatched) {
+        return { sent: false, reason: 'click_failed' };
+      }
+    }
+
+    // ВЕРИФИКАЦИЯ отправки: chatik очищает textarea после успешной отправки. Если текст
+    // остался — отправки не было, честно возвращаем click_failed (не рапортуем ложный sent).
+    await new Promise((r) => setTimeout(r, 700));
+    const leftover = await textarea.inputValue().catch(() => '');
+    if (leftover.trim() !== '') {
+      return { sent: false, reason: 'click_failed' };
+    }
 
     return { sent: true, reason: decision.reason };
   } catch {

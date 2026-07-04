@@ -465,12 +465,29 @@ export async function processUnread(page, opts = {}) {
     // треде застряли (index 1-based). chatId — внутренний id чата hh.ru, не PII.
     console.log(`[messages] ${logPrefix}Тред ${index + 1}/${total} (${chatId}): открываю…`);
 
-    // b. Открываем тред кликом по ячейке (resilient: игнорируем ошибку клика).
+    // b. Открываем тред ПРЯМЫМ ПЕРЕХОДОМ по href ячейки (чинили «нет сообщений у всех тредов»,
+    //    2026-07-04): после полного скролла списка виртуализация hh.ru ВЫГРУЖАЕТ верхние ячейки
+    //    из DOM — клик по ним молча висел 30с (дефолтный таймаут, .catch глотал) и тред НЕ
+    //    открывался → readThread видел 0 сообщений → все треды скипались «нет сообщений»
+    //    (31.5с/тред впустую). href собран parseThreadList и от виртуализации не зависит.
+    //    Клик — только fallback без href, с коротким таймаутом (инстинкт
+    //    playwright-click-needs-explicit-timeout).
     const openStart = performance.now();
-    await frame
-      .locator(`[data-qa="chatik-open-chat-${chatId}"]`)
-      .click()
-      .catch(() => {});
+    if (thread.href) {
+      const threadUrl = new URL(thread.href, CHAT_URL).toString();
+      await page.goto(threadUrl, { waitUntil: 'domcontentloaded' }).catch(() => {});
+      // После goto ждём готовности layout чата (как в шаге 0) — best-effort под кэпом.
+      await page
+        .locator(CHAT_SELECTORS.threadList.layout)
+        .first()
+        .waitFor({ state: 'visible', timeout: CHAT_LAYOUT_READY_TIMEOUT_MS })
+        .catch(() => {});
+    } else {
+      await frame
+        .locator(`[data-qa="chatik-open-chat-${chatId}"]`)
+        .click({ timeout: 3000 })
+        .catch(() => {});
+    }
 
     // Тред реально открыт и осматривается → засчитываем как processed (единообразно).
     processed++;
@@ -503,6 +520,9 @@ export async function processUnread(page, opts = {}) {
       skipped++;
       markSeen(); // Помечаем чтобы не пере-сканировать в этой сессии и на следующих прогонах.
       console.log(`[messages] ${logPrefix}Тред ${chatId}: пропуск (${decision.reason})`);
+      // Причина скипа в трейс-jsonl (диагноз «replied:0 skipped:20», 2026-07-04): reason —
+      // константа из replyPolicy + число прочитанных сообщений треда, НЕ текст письма (PII).
+      await traceMessages('thread', { chatId, action: 'skip', reason: decision.reason, msgs: messages.length }, account);
       return;
     }
 
@@ -512,11 +532,28 @@ export async function processUnread(page, opts = {}) {
       markSeen();
       // Не логируем текст письма работодателя (privacy).
       console.log(`[messages] Тред ${chatId}: нужна ручная обработка (${decision.reason})`);
+      await traceMessages('thread', { chatId, action: 'manual', reason: decision.reason, msgs: messages.length }, account);
       return;
     }
 
     // e. action === 'needs_model' → генерируем ответ через DeepSeek.
     if (decision.action === 'needs_model') {
+      // Пре-чек ЗАКРЫТОГО треда ДО генерации (живой DOM 2026-07-04): у треда закрытой
+      // вакансии composer отсутствует вовсе (hh-closed-thread-no-composer) — ответить
+      // некуда, токены DeepSeek жечь незачем. 3с хватает: layout уже готов (тред открыт).
+      const composerVisible = await frame
+        .locator(CHAT_SELECTORS.composer.newMessageText)
+        .waitFor({ state: 'visible', timeout: 3000 })
+        .then(() => true)
+        .catch(() => false);
+      if (!composerVisible) {
+        skipped++;
+        markSeen(); // тред закрыт — переоткрывать бессмысленно
+        console.log(`[messages] ${logPrefix}Тред ${chatId}: закрыт (composer отсутствует) — пропуск без генерации`);
+        await traceMessages('thread', { chatId, action: 'skip', reason: 'thread_closed' }, account);
+        return;
+      }
+
       // Берём текст последнего сообщения работодателя (untrusted-вход; в лог не пишем).
       const employerText = lastEmployerMessage(messages);
 
@@ -543,6 +580,7 @@ export async function processUnread(page, opts = {}) {
         // Трекаем: иначе каждый поллинг будет заново тратить токены DeepSeek на тот же тред.
         markSeen();
         console.log(`[messages] Тред ${chatId}: нет авто-ответа (${gen.status}${gen.reason ? ': ' + gen.reason : ''}), нужна ручная обработка`);
+        await traceMessages('thread', { chatId, action: 'manual', reason: `gen_${gen.status}` }, account);
         return;
       }
 
@@ -565,6 +603,7 @@ export async function processUnread(page, opts = {}) {
       if (sendResult.sent) {
         replied++;
         console.log(`[messages] ${logPrefix}Тред ${chatId}: ответ отправлен`);
+        await traceMessages('thread', { chatId, action: 'sent' }, account);
         // HANDSHAKE: помечаем seen ТОЛЬКО после успешной отправки (dry-run/not-confirmed
         // НЕ трекаются — поздний реальный прогон сможет отправить).
         markSeen();
@@ -573,6 +612,7 @@ export async function processUnread(page, opts = {}) {
         if (waitMs > 0) await page.waitForTimeout(waitMs).catch(() => {});
       } else {
         console.log(`[messages] Тред ${chatId}: не отправлено (${sendResult.reason})`);
+        await traceMessages('thread', { chatId, action: 'not_sent', reason: sendResult.reason }, account);
       }
 
       return;
