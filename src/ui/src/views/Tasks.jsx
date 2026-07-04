@@ -4,9 +4,9 @@
 // alert() заменён тостами, ручная перерисовка (loadControl) — сигналами accounts/tasks
 // (опрос раз в 1 с в state/data.js — та же кадентность, что setInterval(loadControl, 1000)).
 
-import { useState } from 'preact/hooks';
+import { useState, useEffect } from 'preact/hooks';
 import { signal } from '@preact/signals';
-import { Card, TextField, NumberField, Button, Badge, EmptyState } from '../components/primitives.jsx';
+import { Card, TextField, NumberField, Button, Badge, Toggle, EmptyState } from '../components/primitives.jsx';
 import { accounts, tasks, live } from '../state/data.js';
 import { pushToast } from '../state/toasts.js';
 import * as api from '../api.js';
@@ -84,6 +84,118 @@ function statusBadge(run, stoppedFlag, runningText) {
   return <Badge kind="neutral">простаивает</Badge>;
 }
 
+// «до HH:MM DD.MM» для активного лимита (M36.4) — короткий локальный формат (как Live.fmtLimit).
+function pad2(n) { return String(n).padStart(2, '0'); }
+function fmtResetShort(iso) {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ' ' + pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1);
+}
+
+// Секция «Расписание» (M37.3): управление долгоживущим демоном (daemon.js в режиме цикла).
+// Настройки читаются/пишутся через IPC (M37.2, dash:daemon-settings); статус — из снимка задач
+// (task === 'daemon'; реестр снимает запись при выходе процесса — alive-по-pid, M37.1).
+function ScheduleSection() {
+  const [dAccounts, setDAccounts] = useState('');
+  const [dText, setDText] = useState('');
+  const [dArea, setDArea] = useState('1');
+  const [dLimit, setDLimit] = useState('200');
+  const [dMsg, setDMsg] = useState('15');
+  const [dMicro, setDMicro] = useState('30');
+  const [dReplyAuto, setDReplyAuto] = useState(false);
+
+  // Разовая загрузка сохранённых настроек при монтировании (без моста — no-op, поля дефолтны).
+  useEffect(() => {
+    let alive = true;
+    api.daemonSettings().then((json) => {
+      const s = json && json.settings;
+      if (!alive || !s) return;
+      setDAccounts((s.accounts || []).join(', '));
+      setDText(s.text || '');
+      setDArea(String(s.area == null ? '1' : s.area));
+      setDLimit(String(s.limit == null ? 200 : s.limit));
+      setDMsg(String(s.messagesPollMinutes == null ? 15 : s.messagesPollMinutes));
+      setDMicro(String(s.microEditMinutes == null ? 30 : s.microEditMinutes));
+      setDReplyAuto(s.replyAuto === true);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+
+  // Сбор полей → патч настроек (нормализацию/валидацию делает daemonSettings.js в main).
+  function collect() {
+    return {
+      accounts: dAccounts,
+      text: dText.trim(),
+      area: dArea.trim() || '1',
+      limit: Number(dLimit),
+      messagesPollMinutes: Number(dMsg),
+      microEditMinutes: Number(dMicro),
+      replyAuto: dReplyAuto,
+    };
+  }
+
+  async function save() {
+    try {
+      const json = await api.daemonSettings({ settings: collect() });
+      if (!json || json.ok === false) pushToast('Не удалось сохранить настройки демона', 'error');
+      else pushToast('Настройки демона сохранены', 'success');
+    } catch (e) {
+      pushToast('Ошибка сохранения настроек', 'error');
+    }
+  }
+
+  // Вкл → сначала применить текущие поля (main грузит настройки из файла), затем старт live.
+  async function toggleDaemon(on) {
+    try {
+      if (on) {
+        await api.daemonSettings({ settings: collect() });
+        const json = await api.daemonStart({ live: true });
+        if (!json || json.ok === false) pushToast('Не удалось запустить демон: ' + ((json && json.reason) || ''), 'error');
+      } else {
+        const json = await api.daemonStop();
+        if (!json || json.ok === false) pushToast('Не удалось остановить демон: ' + ((json && json.reason) || ''), 'error');
+      }
+    } catch (e) {
+      pushToast(on ? 'Ошибка запуска демона' : 'Ошибка остановки демона', 'error');
+    }
+  }
+
+  // Статус демона — из снимка задач (глобальная запись task==='daemon' без аккаунта, M37.1).
+  const daemon = tasks.value.find((t) => t && t.task === 'daemon') || null;
+  const running = !!daemon;
+  // «apply отложен» — аккаунты под активным лимитом откликов (M36.4 payload: limit.resetAt).
+  const limited = ((live.value && live.value.accounts) || []).filter((a) => a && a.limit && a.limit.resetAt);
+
+  return (
+    <Card title="Расписание (демон)">
+      <div style={rowStyle}>
+        <Toggle checked={running} onChange={toggleDaemon} label="Демон расписания" />
+        {statusBadge(daemon, false, 'работает')}
+      </div>
+      <div style={{ fontSize: '12px', color: 'var(--fg-muted)', marginBottom: 'var(--sp-2)' }}>
+        Цикл: сообщения раз в {dMsg || '—'} мин, микроправка резюме раз в {dMicro || '—'} мин, отклики по расписанию.
+      </div>
+      {limited.map((a) => (
+        <div key={a.account} style={{ fontSize: '12px', color: 'var(--warning)', marginBottom: 'var(--sp-1)' }}>
+          {a.account}: отклики отложены до {fmtResetShort(a.limit.resetAt)}
+        </div>
+      ))}
+      <div style={searchRowStyle}>
+        <TextField label="Аккаунты (через запятую)" value={dAccounts} onInput={setDAccounts} placeholder="acc1, acc2" />
+        <TextField label="Текст поиска" value={dText} onInput={setDText} placeholder="text (напр. DevOps)" />
+        <TextField label="Регион (1 = Москва)" value={dArea} onInput={setDArea} placeholder="area" />
+        <NumberField label="Лимит откликов" value={dLimit} onInput={setDLimit} min={1} placeholder="limit" />
+        <NumberField label="Сообщения, мин" value={dMsg} onInput={setDMsg} min={1} placeholder="15" />
+        <NumberField label="Микроправка резюме, мин" value={dMicro} onInput={setDMicro} min={1} placeholder="30" />
+      </div>
+      <div style={{ ...rowStyle, marginTop: 'var(--sp-2)' }}>
+        <Toggle checked={dReplyAuto} onChange={setDReplyAuto} label="Авто-отправка ответов (только в live)" />
+        <Button variant="ghost" onClick={save}>Сохранить настройки</Button>
+      </div>
+    </Card>
+  );
+}
+
 export function Tasks() {
   // Дефолты полей поиска — из старой панели (index.html до M22.2): DevOps / 1 (Москва) / 200.
   const [text, setText] = useState('DevOps');
@@ -111,6 +223,7 @@ export function Tasks() {
           <NumberField label="Лимит откликов" value={limit} onInput={setLimit} min={1} placeholder="limit" />
         </div>
       </Card>
+      <div style={{ marginTop: 'var(--sp-3)' }}><ScheduleSection /></div>
       {accList.length === 0 ? (
         <EmptyState title="Аккаунтов не найдено" hint="Добавьте аккаунт в config/accounts/." />
       ) : (

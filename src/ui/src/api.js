@@ -63,6 +63,27 @@ export function addAccount(payload) {
 }
 
 /**
+ * Настройки демона расписания (M37.2): без payload → текущие `{settings}`;
+ * с `{settings}` → мёрдж+сохранение, вернуть итог. Только параметры прогона (без live/PII).
+ */
+export function daemonSettings(payload) {
+  const b = bridge();
+  return b ? b.daemonSettings(payload) : Promise.resolve(null);
+}
+
+/** Старт демона расписания (long-running). live ТОЛЬКО при payload.live === true (как start). */
+export function daemonStart(payload) {
+  const b = bridge();
+  return b ? b.daemonStart(payload) : Promise.resolve(null);
+}
+
+/** Стоп демона расписания (graceful, не сиротить — M29). */
+export function daemonStop() {
+  const b = bridge();
+  return b ? b.daemonStop() : Promise.resolve(null);
+}
+
+/**
  * Подписка на IPC-пуш живого снимка (main сам следит за mtime status-файлов).
  * @param {(data: object) => void} cb
  * @returns {() => void} отписка (no-op без моста)
