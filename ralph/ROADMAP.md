@@ -229,3 +229,26 @@ EVIDENCE (замер): пасс открывает каждый из ~228 тре
 против текущего Segoe UI). **Кандидаты — только системные шрифты Windows** (0 КБ в бандл, CSP
 не трогаем, webfonts запрещены).
 - [x] (M35.1) Выбор оператора: **Calibri**. Применён: заменить `--font-sans` в `src/ui/src/design/tokens.css` (стек: выбранный + fallback `'Segoe UI', system-ui, sans-serif`), при необходимости скорректировать `--fw-*`/letter-spacing под метрику нового шрифта (напр. у Candara/Corbel заголовкам может понадобиться +0.01em разрядки). — Acceptance: ui:build; обе темы; заголовки/лейблы/цифры визуально проверены; НЕ брать задачу, пока оператор не назвал шрифт (см. чат / этот блок обновится).
+
+**Блок M36–M37 — дневной лимит hh.ru + демон расписания (последовательно на `ralph/auto`).**
+Заказ оператора (2026-07-04, скрин плашки hh.ru): «при плашке лимита 24ч — остановиться и написать
+в приложении, в какое время была запись, чтобы не забыть когда можно запускать снова» + «продумать
+удобную работу с демоном расписания: включать/выключать/настраивать, чтобы работал». Остановка при
+лимите уже есть (M14.2: break + state='limit'); НЕТ персиста времени, гейта повторного запуска и
+управления демоном из панели. M37 зависит от полей M36 → строго последовательно, БЕЗ SPLIT.
+**Инварианты:** panel live-семантика (`live===true`) не размывается; процессы не сиротить (M29);
+preload — только именованные методы; PII в UI не течёт (числа/статусы/времена); `npm test` зелёный.
+
+## M36 — Лимит откликов: персист времени + гейт повторного запуска ▶ ACTIVE
+- [ ] (M36.1) `src/lib/limitState.js` (+ тест): `markLimitHit(state, account, hitAtIso)` → `{hitAt, resetAt=+24ч}`, `isLimitActive(state, account, now)`, `limitResetAt(state, account)`; load/save JSON `logs/limit-state.json` (все аккаунты в одном файле, реюз паттерна scoreCache load/save; git-ignored — проверить .gitignore `logs/*.json` покрытие, при need добавить). Чистый модуль без Date.now (now параметром). — Acceptance: test happy+guard (битый файл/null → пусто, never-throw); npm test зелёный.
+- [ ] (M36.2) review.js: при `limit_reached` — `markLimitHit` + save (рядом с существующим break, M14.2); в НАЧАЛЕ processAccount — если `isLimitActive(now)` → лог «Лимит hh.ru активен до <resetAt> — прогон пропущен», хартбит `state='limit'` c `ts=resetAt`-подсказкой и ранний return БЕЗ launchBrowser (0 браузера, 0 токенов). — Acceptance: node --check; юнит на новую чистую логику (если вынесена); npm test.
+- [ ] (M36.3) daemon.js APPLY_RUN: тот же гейт до спавна child (лог + пропуск шага, следующий тик по расписанию). — Acceptance: node --check; поведение проверено сухим прогоном `--task apply` при активном limit-файле (child не спавнится).
+- [ ] (M36.4) dashboardData.js (+ тест): в payload панели добавить `limit: {hitAt, resetAt} | null` per-account (только ISO-времена — санитайз-инвариант). UI «Сейчас» (Live.jsx): при активном лимите — строка «Лимит откликов достигнут в HH:MM · снова можно после HH:MM DD.MM» (форматирование локальное, токены/стиль TURA). — Acceptance: тест payload; ui:build; npm test.
+
+## M37 — Демон расписания: управление из панели
+Предпосылка: `src/daemon.js` уже умеет цикл (POLL_MESSAGES каждые N мин, MICRO_EDIT, APPLY_RUN);
+панель сейчас запускает только one-shot шаги. Нужно управлять долгоживущим демоном.
+- [ ] (M37.1) `taskControl.js` (+ тест): тип 'daemon' — долгоживущий spawn `node src/daemon.js` (без `--task`, цикл) с аргументами из настроек; stop — существующий graceful-путь (не сиротить, M29); статус «жив/нет» по pid. — Acceptance: тесты чистой сборки argv/статусов; npm test.
+- [ ] (M37.2) Настройки демона: `data/daemon-settings.json` (git-ignored) `{accounts, text, area, limit, messagesPollMinutes, microEditMinutes, replyAuto}`; чтение/запись через dashboardActions (+ тест на дефолты/мёрдж/валидацию чисел); IPC `dash:daemonSettings`/`dash:daemonStart`/`dash:daemonStop` + узкие preload-методы. — Acceptance: тесты; node --check main+preload.
+- [ ] (M37.3) UI «Задачи»: секция «Расписание» — тумблер демона (вкл/выкл, реальный статус по pid из heartbeat/статуса), поля интервалов и параметров поиска, статус последнего/следующего шага (из существующих status-файлов; «apply отложен до <resetAt>» при активном лимите M36). Стиль TURA, токены, обе темы. — Acceptance: ui:build; визуальная проверка; поведение вкл/выкл живое.
+- [ ] (M37.4) Приёмка: npm test зелёный; ui:build; ручной сценарий: включил демон → тикает messages по интервалу → выключил → процессов-сирот нет (проверка списка процессов); PROGRESS-запись с границей честности.
