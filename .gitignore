@@ -19,6 +19,7 @@ logs/alerts.jsonl
 logs/status/
 logs/resources.jsonl
 logs/login-*.done
+logs/limit-state.json
 logs/*.log
 data/*.md
 data/*.txt
