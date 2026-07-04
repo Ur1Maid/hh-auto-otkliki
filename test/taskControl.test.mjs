@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTaskCommand, canStart } from '../src/lib/taskControl.js';
+import { buildTaskCommand, canStart, buildDaemonCommand, daemonStatus } from '../src/lib/taskControl.js';
 import { parseDaemonArgs } from '../src/lib/daemonArgs.js';
 
 // Все тесты детерминированы: без IO, сети, Date.now().
@@ -507,4 +507,109 @@ test('canStart: дубль login на том же аккаунте → false (40
 
 test('canStart: login независим от apply на том же аккаунте → true', () => {
   assert.equal(canStart([{ account: 'acc', task: 'apply' }], 'acc', 'login'), true);
+});
+
+// ============================================================
+// buildDaemonCommand — сборка argv долгоживущего демона (M37.1)
+// ============================================================
+
+test('buildDaemonCommand: полные настройки → корректный loop-argv (без --task)', () => {
+  const argv = buildDaemonCommand({
+    accounts: ['acc1', 'acc2'],
+    text: 'DevOps',
+    area: '1',
+    limit: 200,
+    messagesPollMinutes: 15,
+    microEditMinutes: 30,
+  });
+  assert.ok(!argv.includes('--task'), 'демон-цикл не должен получать --task');
+  assert.equal(argv[argv.indexOf('--accounts') + 1], 'acc1,acc2');
+  assert.equal(argv[argv.indexOf('--text') + 1], 'DevOps');
+  assert.equal(argv[argv.indexOf('--area') + 1], '1');
+  assert.equal(argv[argv.indexOf('--limit') + 1], '200');
+  assert.equal(argv[argv.indexOf('--messages-interval') + 1], '15');
+  assert.equal(argv[argv.indexOf('--micro-edit-interval') + 1], '30');
+});
+
+test('buildDaemonCommand: accounts как строка через запятую → нормализуется', () => {
+  const argv = buildDaemonCommand({ accounts: ' acc1 , , acc2 ' });
+  assert.equal(argv[argv.indexOf('--accounts') + 1], 'acc1,acc2');
+});
+
+test('buildDaemonCommand: пустой вход → пустой argv (демон применит свои дефолты)', () => {
+  assert.deepEqual(buildDaemonCommand(), []);
+  assert.deepEqual(buildDaemonCommand({}), []);
+  assert.deepEqual(buildDaemonCommand({ accounts: [] }), []);
+});
+
+test('buildDaemonCommand: dry-run по умолчанию — ни --live, ни --reply-auto', () => {
+  const argv = buildDaemonCommand({ accounts: ['acc1'], replyAuto: true });
+  assert.ok(!argv.includes('--live'), 'без live не должно быть --live');
+  assert.ok(!argv.includes('--reply-auto'), 'без live не должно быть --reply-auto');
+});
+
+test('buildDaemonCommand: live === true → добавляет --live', () => {
+  const argv = buildDaemonCommand({ accounts: ['acc1'], live: true });
+  assert.ok(argv.includes('--live'));
+  assert.ok(!argv.includes('--reply-auto'), 'replyAuto=false → без --reply-auto даже в live');
+});
+
+test('buildDaemonCommand: --reply-auto только при replyAuto && live', () => {
+  assert.ok(buildDaemonCommand({ accounts: ['a'], replyAuto: true, live: true }).includes('--reply-auto'));
+  assert.ok(!buildDaemonCommand({ accounts: ['a'], replyAuto: true, live: false }).includes('--reply-auto'));
+  assert.ok(!buildDaemonCommand({ accounts: ['a'], replyAuto: false, live: true }).includes('--reply-auto'));
+});
+
+test('buildDaemonCommand: мусорные limit/интервалы отбрасываются', () => {
+  const argv = buildDaemonCommand({
+    accounts: ['a'],
+    limit: 0,
+    messagesPollMinutes: -5,
+    microEditMinutes: 'abc',
+    area: '   ',
+    text: '   ',
+  });
+  assert.ok(!argv.includes('--limit'));
+  assert.ok(!argv.includes('--messages-interval'));
+  assert.ok(!argv.includes('--micro-edit-interval'));
+  assert.ok(!argv.includes('--area'));
+  assert.ok(!argv.includes('--text'));
+});
+
+test('buildDaemonCommand: дробный limit → floor', () => {
+  const argv = buildDaemonCommand({ accounts: ['a'], limit: 12.9 });
+  assert.equal(argv[argv.indexOf('--limit') + 1], '12');
+});
+
+test('buildDaemonCommand: never-throws на мусорном входе', () => {
+  assert.doesNotThrow(() => buildDaemonCommand(null));
+  assert.doesNotThrow(() => buildDaemonCommand({ accounts: [null, 42, {}] }));
+});
+
+// ============================================================
+// daemonStatus — статус демона по снимку задач (M37.1)
+// ============================================================
+
+test('daemonStatus: запись daemon в списке → running с pid', () => {
+  assert.deepEqual(
+    daemonStatus([{ account: '*', task: 'daemon', pid: 4242 }]),
+    { running: true, pid: 4242 },
+  );
+});
+
+test('daemonStatus: нет записи daemon → not running', () => {
+  assert.deepEqual(
+    daemonStatus([{ account: 'a', task: 'apply', pid: 1 }]),
+    { running: false, pid: null },
+  );
+});
+
+test('daemonStatus: daemon без числового pid → running с pid=null', () => {
+  assert.deepEqual(daemonStatus([{ task: 'daemon' }]), { running: true, pid: null });
+});
+
+test('daemonStatus: never-throws на мусорном входе', () => {
+  assert.deepEqual(daemonStatus(null), { running: false, pid: null });
+  assert.deepEqual(daemonStatus(undefined), { running: false, pid: null });
+  assert.deepEqual(daemonStatus([null, 'x', {}, { task: 'daemon', pid: 7 }]), { running: true, pid: 7 });
 });
