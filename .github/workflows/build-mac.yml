@@ -1,10 +1,16 @@
 name: Build macOS installer
 
-# Ручной запуск (вкладка Actions → Build macOS installer → Run workflow).
+# Ручной запуск (вкладка Actions → Run workflow) — доступен, когда файл попадёт в main.
+# Пока ветка ralph/auto не влита: workflow_dispatch с не-default ветки GitHub не
+# регистрирует (404) → дополнительный push-триггер на сам этот файл: правка+пуш
+# файла = запуск сборки с этой ветки.
 # macOS-таргеты electron-builder собираются только на macOS — с Windows-машины
 # разработчика dmg не собрать, поэтому раннер GitHub.
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-mac.yml'
 
 concurrency:
   group: build-mac-${{ github.ref }}
