@@ -52,9 +52,13 @@ import { collectProblemHeartbeat, COLLECT_LOGGED_OUT } from './lib/collectState.
 import { confirm } from './prompts.js';
 import { parseDaemonArgs, buildReviewChildArgs } from './lib/daemonArgs.js';
 import { loadThreadCache, saveThreadCache } from './lib/threadCache.js';
+import { loadLimitState, partitionByLimit } from './lib/limitState.js';
 
 // Путь к review.js — дочерний процесс apply-прогона.
 const REVIEW_JS = path.join(rootDir, 'src', 'review.js');
+
+// Персист «дневной лимит откликов hh.ru достигнут» (M36) — тот же файл, что пишет review.js.
+const LIMIT_STATE_PATH = path.join(logsDir, 'limit-state.json');
 
 // Дефолты DeepSeek (совпадают с review.js) — нужны generateReply в ответах на сообщения.
 const DEFAULT_DEEPSEEK_API_URL = 'https://api.deepseek.com/chat/completions';
@@ -113,10 +117,23 @@ function spawnNode(args) {
  * @returns {Promise<void>}
  */
 export async function runApplyPass(opts, report) {
-  console.log(`[daemon] → APPLY_RUN: аккаунты [${opts.accounts.join(', ')}], dryRun=${opts.dryRun}`);
+  // M36.3: не спавним review.js для аккаунтов с активным дневным лимитом откликов hh.ru
+  // (замечен предыдущим прогоном — файл пишет review.js). Гейт ДО спавна child: если под лимитом
+  // все аккаунты, child не запускается вовсе — следующий тик по расписанию попробует снова.
+  const limitState = await loadLimitState(LIMIT_STATE_PATH);
+  const { runnable, skipped } = partitionByLimit(limitState, opts.accounts, new Date());
+  for (const { account, resetAt } of skipped) {
+    console.log(`[daemon] [${account}] Лимит откликов hh.ru активен до ${resetAt} — APPLY_RUN пропущен.`);
+  }
+  if (runnable.length === 0) {
+    console.log('[daemon] APPLY_RUN пропущен: у всех аккаунтов активен лимит откликов hh.ru.');
+    return;
+  }
+
+  console.log(`[daemon] → APPLY_RUN: аккаунты [${runnable.join(', ')}], dryRun=${opts.dryRun}`);
 
   const childArgs = buildReviewChildArgs({
-    accounts: opts.accounts,
+    accounts: runnable,
     text: opts.text,
     area: opts.area,
     search: opts.search,
@@ -135,7 +152,7 @@ export async function runApplyPass(opts, report) {
 
   // review.js — отдельный процесс со своим runUsageCounter, поэтому apiErrors/баланс/токены
   // доходят до отчёта только через summary-*.json. Складываем их для алертинга и стоимости.
-  await foldApplyTokens(report, opts.accounts, startedAt);
+  await foldApplyTokens(report, runnable, startedAt);
 }
 
 /**

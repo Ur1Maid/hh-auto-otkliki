@@ -7,6 +7,7 @@ import {
   markLimitHit,
   isLimitActive,
   limitResetAt,
+  partitionByLimit,
   loadLimitState,
   saveLimitState,
 } from '../src/lib/limitState.js';
@@ -75,6 +76,38 @@ test('isLimitActive: нет отметки / мусор → false, не брос
   assert.equal(isLimitActive(state, 'acc1', 'не-дата'), false);
   assert.equal(isLimitActive(state, 'acc1', null), false);
   assert.doesNotThrow(() => isLimitActive(state, 'acc1', {}));
+});
+
+// --- partitionByLimit ---
+
+test('partitionByLimit: делит на runnable/skipped, порядок сохраняется', () => {
+  const state = markLimitHit({}, 'acc2', HIT);
+  const now = '2026-07-04T10:00:00.000Z'; // acc2 под лимитом
+  const { runnable, skipped } = partitionByLimit(state, ['acc1', 'acc2', 'acc3'], now);
+  assert.deepEqual(runnable, ['acc1', 'acc3']);
+  assert.deepEqual(skipped, [{ account: 'acc2', resetAt: RESET }]);
+});
+
+test('partitionByLimit: все под лимитом → runnable пуст', () => {
+  let state = markLimitHit({}, 'a', HIT);
+  state = markLimitHit(state, 'b', HIT);
+  const { runnable, skipped } = partitionByLimit(state, ['a', 'b'], '2026-07-04T10:00:00.000Z');
+  assert.deepEqual(runnable, []);
+  assert.equal(skipped.length, 2);
+});
+
+test('partitionByLimit: истёкший лимит → аккаунт снова runnable', () => {
+  const state = markLimitHit({}, 'a', HIT);
+  const { runnable, skipped } = partitionByLimit(state, ['a'], '2026-07-06T00:00:00.000Z'); // после сброса
+  assert.deepEqual(runnable, ['a']);
+  assert.deepEqual(skipped, []);
+});
+
+test('partitionByLimit: мусорный вход — не бросает, пустые списки', () => {
+  assert.deepEqual(partitionByLimit(null, ['a'], HIT), { runnable: ['a'], skipped: [] });
+  assert.deepEqual(partitionByLimit({}, null, HIT), { runnable: [], skipped: [] });
+  assert.deepEqual(partitionByLimit({}, 'не-массив', HIT), { runnable: [], skipped: [] });
+  assert.doesNotThrow(() => partitionByLimit({}, ['a'], {}));
 });
 
 // --- load/save ---

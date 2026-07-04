@@ -80,6 +80,29 @@ export function isLimitActive(state, account, now) {
 }
 
 /**
+ * Делит список аккаунтов на те, что можно запускать сейчас, и те, у кого лимит ещё активен
+ * (порядок сохраняется). Нужно daemon.js APPLY_RUN, чтобы не спавнить review.js для аккаунтов
+ * под активным лимитом (а при всех под лимитом — не спавнить вовсе). never-throw.
+ * @param {object|null} state
+ * @param {string[]} accounts
+ * @param {string|number|Date} now — текущее время (передаётся вызывающим)
+ * @returns {{ runnable: string[], skipped: Array<{account: string, resetAt: string|null}> }}
+ */
+export function partitionByLimit(state, accounts, now) {
+  const runnable = [];
+  const skipped = [];
+  if (!Array.isArray(accounts)) return { runnable, skipped };
+  for (const account of accounts) {
+    if (isLimitActive(state, account, now)) {
+      skipped.push({ account, resetAt: limitResetAt(state, account) });
+    } else {
+      runnable.push(account);
+    }
+  }
+  return { runnable, skipped };
+}
+
+/**
  * Загружает состояние лимитов из JSON-файла. Нет файла / битый JSON → {}. Не бросает.
  * @param {string} filePath
  * @returns {Promise<object>}
