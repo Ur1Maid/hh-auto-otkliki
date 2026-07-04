@@ -34,3 +34,14 @@ win:
   icon: build/icon.png
   # Таргет переопределяется флагом в npm-скриптах (--dir | --win portable | --win nsis portable).
   target: dir
+# macOS-установщик (заказ 2026-07-04). Собирается ТОЛЬКО на macOS-раннере
+# (.github/workflows/build-mac.yml) — electron-builder не кросс-компилирует mac с Windows.
+# Без подписи/нотаризации (нет Apple Developer ID): Gatekeeper предупредит при первом
+# запуске — открывать через ПКМ → «Открыть». Требование на маке: установленный Chrome
+# (HH_BROWSER_CHANNEL='chrome' в упаковке, как на Windows).
+mac:
+  icon: build/icon-512.png
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+      arch: [arm64, x64]

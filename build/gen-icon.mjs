@@ -136,6 +136,8 @@ function verify(path, expected) {
 
 const TARGETS = [
   ['icon.png', 256],
+  // macOS: electron-builder конвертит PNG→.icns только из ≥512×512 (сборка dmg в Actions).
+  ['icon-512.png', 512],
   ['tray-32.png', 32],
   ['tray-16.png', 16],
 ];

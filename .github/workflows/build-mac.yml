@@ -1,0 +1,48 @@
+name: Build macOS installer
+
+# Ручной запуск (вкладка Actions → Build macOS installer → Run workflow).
+# macOS-таргеты electron-builder собираются только на macOS — с Windows-машины
+# разработчика dmg не собрать, поэтому раннер GitHub.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dmg:
+    runs-on: macos-latest
+    env:
+      # Тесты/браузеры не нужны — только сборка (паттерн ci.yml).
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+      # Подписи нет (нет Apple Developer ID) — не искать сертификат в keychain.
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      # Electron-бинарь здесь НУЖЕН (в отличие от ci.yml) — electron-builder пакует его в .app.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build renderer (vite)
+        run: npm run ui:build
+
+      - name: Build dmg (arm64 + x64)
+        run: npx electron-builder --mac --publish never
+
+      - name: Upload installers
+        uses: actions/upload-artifact@v4
+        with:
+          name: hh-auto-otkliki-mac
+          path: |
+            dist_electron/*.dmg
+          if-no-files-found: error
+          retention-days: 14
