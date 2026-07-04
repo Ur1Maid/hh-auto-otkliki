@@ -35,6 +35,20 @@ function fmtAge(ms) {
   return m + ' мин назад';
 }
 
+// Строка активного дневного лимита откликов (M36.4). limit = {hitAt, resetAt} (ISO из
+// payload панели, только времена — без PII). Формат локальный: «достигнут в HH:MM ·
+// снова можно после HH:MM DD.MM». hitAt может быть null (старая запись) — тогда без «в HH:MM».
+function pad2(n) { return String(n).padStart(2, '0'); }
+function fmtHM(d) { return pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+function fmtLimit(limit) {
+  const reset = new Date(limit.resetAt);
+  if (isNaN(reset.getTime())) return '';
+  const resetTxt = fmtHM(reset) + ' ' + pad2(reset.getDate()) + '.' + pad2(reset.getMonth() + 1);
+  const hit = limit.hitAt ? new Date(limit.hitAt) : null;
+  const hitTxt = hit && !isNaN(hit.getTime()) ? ' в ' + fmtHM(hit) : '';
+  return 'Лимит откликов достигнут' + hitTxt + ' · снова можно после ' + resetTxt;
+}
+
 // Маппинг liveness → kind бейджа, семантика st-run/st-idle/st-stop из app.js (M24.2).
 function livenessKind(state) {
   if (state === 'working') return 'success';
@@ -188,6 +202,9 @@ export function Live() {
                     </Button>
                   )}
                 </div>
+                {a.limit && (
+                  <div style={{ fontSize: '12px', color: 'var(--warning)' }}>{fmtLimit(a.limit)}</div>
+                )}
                 <ProgressBar value={a.progressPct != null ? a.progressPct : 0} />
                 <div style={{ fontSize: '12px' }}>{fmtAge(a.ageMs)}</div>
                 <div style={{ fontSize: '12px' }}>

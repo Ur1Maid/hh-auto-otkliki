@@ -296,3 +296,49 @@ test('buildLiveView: null heartbeat (idle аккаунт) → counts === null', 
   const view = buildLiveView({ accounts: ['idle-acc'], now: NOW });
   assert.equal(view.accounts[0].counts, null);
 });
+
+// --- limit (M36.4): активный дневной лимит откликов per-account ---
+
+test('buildLiveView: активный лимит → limit={hitAt,resetAt} (только ISO-времена, без PII)', () => {
+  const view = buildLiveView({
+    accounts: ['acc'],
+    limitState: {
+      acc: { hitAt: iso(NOW - 1000), resetAt: iso(NOW + 60 * 60 * 1000), secret: 'PII' },
+    },
+    now: NOW,
+  });
+  const a = view.accounts[0];
+  assert.deepEqual(a.limit, { hitAt: iso(NOW - 1000), resetAt: iso(NOW + 60 * 60 * 1000) });
+  assert.equal('secret' in a.limit, false);
+});
+
+test('buildLiveView: истёкший лимит → limit === null', () => {
+  const view = buildLiveView({
+    accounts: ['acc'],
+    limitState: { acc: { hitAt: iso(NOW - 25 * 60 * 60 * 1000), resetAt: iso(NOW - 1000) } },
+    now: NOW,
+  });
+  assert.equal(view.accounts[0].limit, null);
+});
+
+test('buildLiveView: нет записи лимита / нет limitState → limit === null', () => {
+  const noEntry = buildLiveView({ accounts: ['acc'], limitState: { other: { resetAt: iso(NOW + 1000) } }, now: NOW });
+  assert.equal(noEntry.accounts[0].limit, null);
+  const noState = buildLiveView({ accounts: ['acc'], now: NOW });
+  assert.equal(noState.accounts[0].limit, null);
+});
+
+test('buildLiveView: битый limitState (не-объект/мусорная запись) → limit === null, не бросает', () => {
+  assert.equal(buildLiveView({ accounts: ['acc'], limitState: 'nope', now: NOW }).accounts[0].limit, null);
+  const garbageEntry = buildLiveView({ accounts: ['acc'], limitState: { acc: { resetAt: 'not-a-date' } }, now: NOW });
+  assert.equal(garbageEntry.accounts[0].limit, null);
+});
+
+test('buildLiveView: активный лимит без hitAt → hitAt=null, resetAt сохранён', () => {
+  const view = buildLiveView({
+    accounts: ['acc'],
+    limitState: { acc: { resetAt: iso(NOW + 60 * 60 * 1000) } },
+    now: NOW,
+  });
+  assert.deepEqual(view.accounts[0].limit, { hitAt: null, resetAt: iso(NOW + 60 * 60 * 1000) });
+});

@@ -19,6 +19,7 @@
 
 import { isStale } from './heartbeat.js';
 import { formatPhase } from './runPhase.js';
+import { isLimitActive } from './limitState.js';
 
 /** Литералы индикатора живости (цвета в UI: working=зелёный, stalled=красный,
  * captcha=оранжевый, limit=оранжевый). */
@@ -90,6 +91,23 @@ function progressPct(index, total) {
   if (!Number.isFinite(index) || !Number.isFinite(total) || total <= 0) return null;
   const pct = (index / total) * 100;
   return Math.max(0, Math.min(100, Math.round(pct * 10) / 10));
+}
+
+/**
+ * Снимок активного дневного лимита откликов для аккаунта (M36.4): только ISO-времена
+ * {hitAt, resetAt}, никакого PII. Возвращает null, если лимит не активен в момент `now`
+ * (нет отметки / истёк / непарсимо). Логика активности — из limitState.isLimitActive (реюз).
+ * @param {object|null} limitState — карта аккаунт→{hitAt,resetAt} (logs/limit-state.json)
+ * @param {string} account
+ * @param {Date|number|string} now
+ * @returns {{ hitAt: string|null, resetAt: string }|null}
+ */
+function sanitizeLimit(limitState, account, now) {
+  if (!isLimitActive(limitState, account, now)) return null;
+  const entry = limitState && typeof limitState === 'object' ? limitState[account] : null;
+  const resetAt = entry ? toIso(entry.resetAt) : null;
+  if (!resetAt) return null;
+  return { hitAt: entry ? toIso(entry.hitAt) : null, resetAt };
 }
 
 /** Санитизирует одно событие до {status, at} — без title/url/PII. Не-объект → null. */
@@ -202,7 +220,10 @@ function buildLiveAccount(account, heartbeats, events, opts) {
     ? pickRepresentative(tasks)
     : buildLiveTask(account, null, opts);
 
-  return { ...base, recentEvents, tasks };
+  // Активный дневной лимит откликов (per-account, M36.4) — только ISO-времена, без PII.
+  const applyLimit = sanitizeLimit(opts.limitState, account, opts.now);
+
+  return { ...base, recentEvents, tasks, limit: applyLimit };
 }
 
 /**
@@ -219,6 +240,8 @@ function buildLiveAccount(account, heartbeats, events, opts) {
  *   задача-представитель (обратная совместимость с UI до M12.8).
  * @param {object[]} [input.resources] — распарсенные строки logs/resources.jsonl
  * @param {Record<string, object[]>} [input.eventsByAccount] — события по аккаунту (только {status, at})
+ * @param {object} [input.limitState] — карта аккаунт→{hitAt,resetAt} (logs/limit-state.json);
+ *   аккаунт под активным лимитом получает поле `limit: {hitAt, resetAt}`, иначе `limit: null`
  * @param {Date|number|string} [input.now]
  * @param {boolean} [input.withinWorkingHours]
  * @param {number} [input.thresholdMs] — порог устаревания хартбита (мс)
@@ -236,6 +259,7 @@ export function buildLiveView(input = {}) {
     withinWorkingHours: input.withinWorkingHours,
     thresholdMs: input.thresholdMs,
     eventsLimit: input.eventsLimit,
+    limitState: input.limitState,
   };
 
   // Хартбиты сгруппированы по имени аккаунта (несколько на аккаунт — по одному на задачу).

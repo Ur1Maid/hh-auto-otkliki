@@ -24,6 +24,7 @@ import {
 } from './metrics.js';
 import { buildLiveView } from './liveStatus.js';
 import { isWithinWorkingHours } from './schedule.js';
+import { loadLimitState } from './limitState.js';
 
 /** Читает файл или '' (best-effort). */
 async function readOptional(filePath) {
@@ -190,6 +191,10 @@ export async function collectLive() {
     eventsByAccount[account] = entries.slice(-50);
   }
 
+  // Персист дневного лимита откликов (M36.4): аккаунт под активным лимитом получит
+  // в снимке `limit: {hitAt, resetAt}` (только ISO-времена, санитайз-инвариант панели).
+  const limitState = await loadLimitState(path.join(logsDir, 'limit-state.json'));
+
   const now = new Date();
   return buildLiveView({
     accounts,
@@ -198,6 +203,7 @@ export async function collectLive() {
     eventsByAccount,
     now,
     withinWorkingHours: isWithinWorkingHours(now),
+    limitState,
   });
 }
 
