@@ -18,7 +18,7 @@ import { spawn as nodeSpawn } from 'node:child_process';
 import path from 'node:path';
 
 import { rootDir } from '../config.js';
-import { buildTaskCommand, canStart, normalizeTask } from './taskControl.js';
+import { buildTaskCommand, buildDaemonCommand, canStart, normalizeTask } from './taskControl.js';
 import { nodeSpawnEnv } from './spawnEnv.js';
 
 const DAEMON_JS = path.join(rootDir, 'src', 'daemon.js');
@@ -200,5 +200,78 @@ export function createTaskRunner(deps = {}) {
     return { ok: true, status: 200, account, stopped: matches.map((e) => e.task) };
   }
 
-  return { start, stop, list };
+  // --- Долгоживущий демон расписания (M37.2) ---
+  // Одна ГЛОБАЛЬНАЯ задача (task === 'daemon', account === ''): один процесс `node src/daemon.js`
+  // в режиме цикла (без --task) обслуживает все аккаунты. Живёт в том же реестре, что и
+  // остальные задачи, — значит stopAllTasks/before-quit (M29) его тоже остановят (не сиротить).
+  const DAEMON_TASK = 'daemon';
+  const DAEMON_KEY = keyOf('', DAEMON_TASK);
+
+  /**
+   * Запускает демон расписания. argv — из buildDaemonCommand (dry-run по умолчанию; --live
+   * только при settings.live === true; --reply-auto только при replyAuto && live — инвариант safety).
+   * Повторный запуск при живом демоне → 409.
+   *
+   * @param {object} [settings] — параметры прогона (см. buildDaemonCommand) + live.
+   * @returns {{ok: boolean, status: number, task?: string, pid?: number, live?: boolean, reason?: string}}
+   */
+  function startDaemon(settings = {}) {
+    if (running.has(DAEMON_KEY)) {
+      return { ok: false, status: 409, task: DAEMON_TASK, reason: 'Демон расписания уже запущен' };
+    }
+    const live = settings && settings.live === true;
+    const argv = buildDaemonCommand(settings);
+
+    // Резервируем слот СИНХРОННО до spawn (как в start, M29.2) — второй быстрый старт видит занято.
+    const entry = { account: '', task: DAEMON_TASK, live, pid: null, startedAt: now(), child: null };
+    running.set(DAEMON_KEY, entry);
+
+    let child;
+    try {
+      child = spawnFn(execPath, [daemonPath, ...argv], { stdio: 'inherit', env: nodeSpawnEnv() });
+    } catch (err) {
+      running.delete(DAEMON_KEY); // спавн не удался — освобождаем слот
+      return { ok: false, status: 500, task: DAEMON_TASK, reason: err.message };
+    }
+
+    const pid = child && typeof child.pid === 'number' ? child.pid : null;
+    entry.pid = pid;
+    entry.child = child;
+
+    const cleanup = () => {
+      if (running.get(DAEMON_KEY) === entry) running.delete(DAEMON_KEY);
+    };
+    if (child && typeof child.on === 'function') {
+      child.on('exit', cleanup);
+      child.on('close', cleanup);
+      child.on('error', cleanup);
+    }
+
+    // Лог без секретов/PII: только флаг live и pid (аргументы прогона в лог не пишем).
+    log(`[control] Демон расписания ${live ? 'LIVE' : 'dry-run'} запущен оператором (pid=${pid})`);
+    return { ok: true, status: 200, task: DAEMON_TASK, pid, live };
+  }
+
+  /**
+   * Останавливает демон расписания (graceful SIGTERM, как stop — не сиротить, M29).
+   * Демон не запущен → 404. Never-throws.
+   *
+   * @returns {{ok: boolean, status: number, task: string, reason?: string}}
+   */
+  function stopDaemon() {
+    const entry = running.get(DAEMON_KEY);
+    if (!entry) {
+      return { ok: false, status: 404, task: DAEMON_TASK, reason: 'Демон расписания не запущен' };
+    }
+    try {
+      if (entry.child && typeof entry.child.kill === 'function') entry.child.kill('SIGTERM');
+    } catch {
+      // best-effort: процесс мог уже завершиться.
+    }
+    running.delete(DAEMON_KEY);
+    log('[control] Демон расписания остановлен оператором');
+    return { ok: true, status: 200, task: DAEMON_TASK };
+  }
+
+  return { start, stop, list, startDaemon, stopDaemon };
 }

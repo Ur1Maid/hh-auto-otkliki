@@ -26,6 +26,7 @@ data/*.txt
 data/score-cache.json
 data/applied-cache.json
 data/message-threads-cache.json
+data/daemon-settings.json
 playwright-report/
 test-results/
 coverage/

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { collectMetrics, collectLive, listAccounts } from '../src/lib/dashboardData.js';
-import { handleStart, handleStop, handleLoginDone, handleTasks, handleAddAccount } from '../src/lib/dashboardActions.js';
+import { handleStart, handleStop, handleLoginDone, handleTasks, handleAddAccount, handleDaemonSettings, handleDaemonStart, handleDaemonStop } from '../src/lib/dashboardActions.js';
+import { DEFAULT_DAEMON_SETTINGS } from '../src/lib/daemonSettings.js';
 
 // --- collectMetrics (smoke: читает реальный logs/, не должен бросать) ---
 test('collectMetrics: возвращает агрегаты с нужными ключами, не бросает', async () => {
@@ -194,5 +195,81 @@ test('handleAddAccount: createAccount бросает → 500', async () => {
   const createAccount = async () => { throw new Error('нет прав на запись'); };
   const { status, body } = await handleAddAccount(createAccount, { name: 'ivan', resume: 'x' });
   assert.equal(status, 500);
+  assert.equal(body.ok, false);
+});
+
+// --- Демон расписания (M37.2): handleDaemonSettings / Start / Stop ---
+
+test('handleDaemonSettings: без body.settings — возвращает текущие настройки', async () => {
+  const current = { ...DEFAULT_DAEMON_SETTINGS, accounts: ['a'] };
+  let saved = null;
+  const deps = { loadSettings: async () => current, saveSettings: async (s) => { saved = s; } };
+  const { status, body } = await handleDaemonSettings(deps, {});
+  assert.equal(status, 200);
+  assert.deepEqual(body.settings.accounts, ['a']);
+  assert.equal(saved, null, 'чтение не должно писать');
+});
+
+test('handleDaemonSettings: с body.settings — мёрдж, нормализация, save', async () => {
+  const current = { ...DEFAULT_DAEMON_SETTINGS, accounts: ['a'], limit: 200 };
+  let saved = null;
+  const deps = { loadSettings: async () => current, saveSettings: async (s) => { saved = s; } };
+  const { status, body } = await handleDaemonSettings(deps, { settings: { limit: 10, secret: 'x' } });
+  assert.equal(status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.settings.limit, 10);
+  assert.deepEqual(body.settings.accounts, ['a'], 'непереданные поля сохраняются');
+  assert.equal('secret' in body.settings, false, 'лишние ключи отброшены');
+  assert.ok(saved, 'должно сохранить');
+  assert.equal(saved.limit, 10);
+});
+
+test('handleDaemonStart: параметры из настроек, live строго из body', async () => {
+  const startCalls = [];
+  const deps = {
+    loadSettings: async () => ({ ...DEFAULT_DAEMON_SETTINGS, accounts: ['a'] }),
+    runner: { startDaemon: (s) => { startCalls.push(s); return { ok: true, status: 200, task: 'daemon', pid: 7 }; } },
+  };
+  const { status, body } = await handleDaemonStart(deps, { live: true });
+  assert.equal(status, 200);
+  assert.equal(body.pid, 7);
+  assert.deepEqual(startCalls[0].accounts, ['a']);
+  assert.equal(startCalls[0].live, true);
+});
+
+test('handleDaemonStart: live не true → dry-run (live:false)', async () => {
+  const startCalls = [];
+  const deps = {
+    loadSettings: async () => ({ ...DEFAULT_DAEMON_SETTINGS }),
+    runner: { startDaemon: (s) => { startCalls.push(s); return { ok: true, status: 200, task: 'daemon' }; } },
+  };
+  await handleDaemonStart(deps, { live: 'yes' });
+  await handleDaemonStart(deps, {});
+  assert.equal(startCalls[0].live, false);
+  assert.equal(startCalls[1].live, false);
+});
+
+test('handleDaemonStart: 409 из runner прокидывается', async () => {
+  const deps = {
+    loadSettings: async () => ({ ...DEFAULT_DAEMON_SETTINGS }),
+    runner: { startDaemon: () => ({ ok: false, status: 409, task: 'daemon', reason: 'уже запущен' }) },
+  };
+  const { status, body } = await handleDaemonStart(deps, { live: true });
+  assert.equal(status, 409);
+  assert.equal(body.ok, false);
+  assert.equal(body.reason, 'уже запущен');
+});
+
+test('handleDaemonStop: проксирует в runner.stopDaemon', () => {
+  const deps = { runner: { stopDaemon: () => ({ ok: true, status: 200, task: 'daemon' }) } };
+  const { status, body } = handleDaemonStop(deps);
+  assert.equal(status, 200);
+  assert.equal(body.task, 'daemon');
+});
+
+test('handleDaemonStop: 404 когда демон не запущен', () => {
+  const deps = { runner: { stopDaemon: () => ({ ok: false, status: 404, task: 'daemon', reason: 'не запущен' }) } };
+  const { status, body } = handleDaemonStop(deps);
+  assert.equal(status, 404);
   assert.equal(body.ok, false);
 });

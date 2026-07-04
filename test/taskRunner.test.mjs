@@ -452,3 +452,101 @@ test('stop: login — killит процесс, возвращает task:login',
   assert.equal(children[0].killed, true);
   assert.equal(runner.list().length, 0);
 });
+
+// --- Демон расписания (M37.2): startDaemon / stopDaemon ---
+
+test('startDaemon: спавнит daemon.js в режиме цикла (без --task), трекает pid', () => {
+  const { runner, spawnCalls } = makeRunner();
+  const r = runner.startDaemon({ accounts: ['acc1', 'acc2'], limit: 50 });
+
+  assert.equal(r.ok, true);
+  assert.equal(r.status, 200);
+  assert.equal(r.task, 'daemon');
+  assert.equal(r.live, false);
+  assert.equal(typeof r.pid, 'number');
+
+  assert.equal(spawnCalls.length, 1);
+  assert.equal(spawnCalls[0].args[0], '/repo/src/daemon.js');
+  assert.ok(!spawnCalls[0].args.includes('--task'), 'демон-цикл — без --task');
+  assert.ok(spawnCalls[0].args.includes('--accounts'), 'должен передать --accounts');
+  assert.ok(!spawnCalls[0].args.includes('--live'), 'dry-run по умолчанию — без --live');
+
+  const snap = runner.list();
+  assert.equal(snap.length, 1);
+  assert.equal(snap[0].task, 'daemon');
+  assert.equal(snap[0].account, '');
+});
+
+test('startDaemon: live===true добавляет --live; иное — dry-run', () => {
+  const { runner, spawnCalls } = makeRunner();
+  runner.startDaemon({ accounts: ['a'], live: true });
+  assert.ok(spawnCalls[0].args.includes('--live'));
+
+  const { runner: r2, spawnCalls: c2 } = makeRunner();
+  r2.startDaemon({ accounts: ['a'], live: 'yes' });
+  assert.ok(!c2[0].args.includes('--live'), 'строковый live не считается true');
+});
+
+test('startDaemon: --reply-auto только при replyAuto && live', () => {
+  const { runner: r1, spawnCalls: c1 } = makeRunner();
+  r1.startDaemon({ accounts: ['a'], replyAuto: true, live: false });
+  assert.ok(!c1[0].args.includes('--reply-auto'), 'dry-run: без --reply-auto');
+
+  const { runner: r2, spawnCalls: c2 } = makeRunner();
+  r2.startDaemon({ accounts: ['a'], replyAuto: true, live: true });
+  assert.ok(c2[0].args.includes('--reply-auto'), 'live+replyAuto: --reply-auto');
+});
+
+test('startDaemon: повторный запуск при живом демоне → 409, один процесс', () => {
+  const { runner, spawnCalls } = makeRunner();
+  const r1 = runner.startDaemon({ accounts: ['a'] });
+  const r2 = runner.startDaemon({ accounts: ['b'] });
+  assert.equal(r1.ok, true);
+  assert.equal(r2.ok, false);
+  assert.equal(r2.status, 409);
+  assert.equal(spawnCalls.length, 1);
+});
+
+test('startDaemon: сбой spawn → 500, слот свободен для повторного старта', () => {
+  let calls = 0;
+  const spawn = () => {
+    calls++;
+    if (calls === 1) throw new Error('spawn boom');
+    return makeFakeChild(9001);
+  };
+  const { runner } = makeRunner({ spawn });
+  const r1 = runner.startDaemon({ accounts: ['a'] });
+  assert.equal(r1.ok, false);
+  assert.equal(r1.status, 500);
+  assert.equal(runner.list().length, 0, 'слот освобождён после сбоя');
+  const r2 = runner.startDaemon({ accounts: ['a'] });
+  assert.equal(r2.ok, true, 'повторный старт после сбоя проходит');
+});
+
+test('stopDaemon: killит процесс и снимает запись', () => {
+  const { runner, children } = makeRunner();
+  runner.startDaemon({ accounts: ['a'] });
+  const r = runner.stopDaemon();
+  assert.equal(r.ok, true);
+  assert.equal(r.status, 200);
+  assert.equal(r.task, 'daemon');
+  assert.equal(children[0].killed, true);
+  assert.equal(children[0].killSignal, 'SIGTERM');
+  assert.equal(runner.list().length, 0);
+});
+
+test('stopDaemon: демон не запущен → 404, не бросает', () => {
+  const { runner } = makeRunner();
+  const r = runner.stopDaemon();
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 404);
+  assert.equal(r.task, 'daemon');
+});
+
+test('startDaemon: exit-событие снимает запись из реестра', () => {
+  const { runner, children } = makeRunner();
+  runner.startDaemon({ accounts: ['a'] });
+  assert.equal(runner.list().length, 1);
+  children[0].emit('exit', 0, null);
+  assert.equal(runner.list().length, 0, 'после exit слот демона свободен');
+});

@@ -15,6 +15,10 @@ contextBridge.exposeInMainWorld('api', {
   stop: (payload) => ipcRenderer.invoke('dash:stop', payload),
   loginDone: (payload) => ipcRenderer.invoke('dash:login-done', payload),
   addAccount: (payload) => ipcRenderer.invoke('dash:add-account', payload),
+  // Демон расписания (M37.2): чтение/запись настроек + старт/стоп долгоживущего процесса.
+  daemonSettings: (payload) => ipcRenderer.invoke('dash:daemon-settings', payload),
+  daemonStart: (payload) => ipcRenderer.invoke('dash:daemon-start', payload),
+  daemonStop: () => ipcRenderer.invoke('dash:daemon-stop'),
   // Управление frameless-окном (M33.1) — кнопки кастомного титлбара (Titlebar.jsx, M33.2).
   win: {
     minimize: () => ipcRenderer.invoke('win:minimize'),

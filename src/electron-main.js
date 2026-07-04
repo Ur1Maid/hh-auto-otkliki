@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import { createTaskRunner } from './lib/taskRunner.js';
-import { ensureAppDirs } from './config.js';
+import { ensureAppDirs, dataDir } from './config.js';
 import { collectMetrics, collectLive, collectStreamMtimes, listAccounts } from './lib/dashboardData.js';
 import {
   handleStart,
@@ -35,12 +35,24 @@ import {
   handleTasks,
   handleAccounts,
   handleAddAccount,
+  handleDaemonSettings,
+  handleDaemonStart,
+  handleDaemonStop,
   defaultWriteLoginDone,
   defaultCreateAccount,
 } from './lib/dashboardActions.js';
+import { loadDaemonSettings, saveDaemonSettings } from './lib/daemonSettings.js';
 import { buildMtimeSignature, signatureChanged } from './lib/streamWatcher.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+// Настройки долгоживущего демона расписания (M37.2): data/daemon-settings.json (git-ignored).
+// Только параметры прогона (аккаунты/текст/регион/лимит/интервалы/replyAuto) — без live/секретов.
+const DAEMON_SETTINGS_PATH = join(dataDir, 'daemon-settings.json');
+const daemonSettingsDeps = {
+  loadSettings: () => loadDaemonSettings(DAEMON_SETTINGS_PATH),
+  saveSettings: (s) => saveDaemonSettings(DAEMON_SETTINGS_PATH, s),
+};
 
 // Период опроса mtime файлов статуса/ресурсов для живого пуша «Сейчас» (было SSE, M13.3).
 const STREAM_POLL_MS = 400;
@@ -144,6 +156,14 @@ function buildTrayIcon() {
  * остановка не мешает остальным, наружу никогда не бросает.
  */
 async function stopAllTasks() {
+  // Демон расписания (M37.2) — глобальная задача без аккаунта: цикл по listAccounts его не
+  // тронет, поэтому останавливаем отдельно (иначе осиротеет на выходе — инвариант M29).
+  try {
+    const r = runner.stopDaemon();
+    if (r && r.ok) console.log('[electron] стоп демона расписания');
+  } catch (err) {
+    console.error(`[electron] ошибка стопа демона: ${err.message}`);
+  }
   let accounts = [];
   try {
     accounts = await listAccounts();
@@ -261,6 +281,12 @@ function registerIpc() {
   ipcMain.handle('dash:stop', (_e, payload) => handleStop(runner, payload || {}).body);
   ipcMain.handle('dash:login-done', async (_e, payload) => (await handleLoginDone(defaultWriteLoginDone, payload || {})).body);
   ipcMain.handle('dash:add-account', async (_e, payload) => (await handleAddAccount(defaultCreateAccount, payload || {})).body);
+
+  // Демон расписания (M37.2): чтение/запись настроек + старт/стоп долгоживущего процесса.
+  ipcMain.handle('dash:daemon-settings', async (_e, payload) => (await handleDaemonSettings(daemonSettingsDeps, payload || {})).body);
+  ipcMain.handle('dash:daemon-start', async (_e, payload) =>
+    (await handleDaemonStart({ runner, loadSettings: daemonSettingsDeps.loadSettings }, payload || {})).body);
+  ipcMain.handle('dash:daemon-stop', () => handleDaemonStop({ runner }).body);
 }
 
 /**
