@@ -536,10 +536,11 @@ test('buildDaemonCommand: accounts как строка через запятую
   assert.equal(argv[argv.indexOf('--accounts') + 1], 'acc1,acc2');
 });
 
-test('buildDaemonCommand: пустой вход → пустой argv (демон применит свои дефолты)', () => {
-  assert.deepEqual(buildDaemonCommand(), []);
-  assert.deepEqual(buildDaemonCommand({}), []);
-  assert.deepEqual(buildDaemonCommand({ accounts: [] }), []);
+test('buildDaemonCommand: пустой вход → только --stay-alive (демон применит свои дефолты)', () => {
+  // --stay-alive добавляется всегда; остальные поля пусты → дефолты демона.
+  assert.deepEqual(buildDaemonCommand(), ['--stay-alive']);
+  assert.deepEqual(buildDaemonCommand({}), ['--stay-alive']);
+  assert.deepEqual(buildDaemonCommand({ accounts: [] }), ['--stay-alive']);
 });
 
 test('buildDaemonCommand: dry-run по умолчанию — ни --live, ни --reply-auto', () => {
@@ -584,6 +585,53 @@ test('buildDaemonCommand: дробный limit → floor', () => {
 test('buildDaemonCommand: never-throws на мусорном входе', () => {
   assert.doesNotThrow(() => buildDaemonCommand(null));
   assert.doesNotThrow(() => buildDaemonCommand({ accounts: [null, 42, {}] }));
+});
+
+test('buildDaemonCommand: --stay-alive всегда присутствует (панель-запускаемый демон)', () => {
+  assert.ok(buildDaemonCommand({}).includes('--stay-alive'));
+  assert.ok(buildDaemonCommand({ accounts: ['a'], live: true }).includes('--stay-alive'));
+  assert.ok(buildDaemonCommand({ accounts: ['a'] }).includes('--stay-alive'));
+});
+
+test('buildDaemonCommand: workFrom/workTo → --work-from / --work-to эмитируются', () => {
+  const argv = buildDaemonCommand({ accounts: ['a'], workFrom: 8, workTo: 20 });
+  assert.equal(argv[argv.indexOf('--work-from') + 1], '8');
+  assert.equal(argv[argv.indexOf('--work-to') + 1], '20');
+});
+
+test('buildDaemonCommand: 24/7 (workFrom=0, workTo=24) эмитируется', () => {
+  const argv = buildDaemonCommand({ accounts: ['a'], workFrom: 0, workTo: 24 });
+  assert.equal(argv[argv.indexOf('--work-from') + 1], '0');
+  assert.equal(argv[argv.indexOf('--work-to') + 1], '24');
+});
+
+test('buildDaemonCommand: workFrom/workTo undefined → флаги не добавляются', () => {
+  const argv = buildDaemonCommand({ accounts: ['a'] });
+  assert.ok(!argv.includes('--work-from'));
+  assert.ok(!argv.includes('--work-to'));
+});
+
+test('buildDaemonCommand: workFrom/workTo нечисловые → флаги не добавляются (NaN/Infinity)', () => {
+  const argv = buildDaemonCommand({ accounts: ['a'], workFrom: NaN, workTo: Infinity });
+  assert.ok(!argv.includes('--work-from'));
+  assert.ok(!argv.includes('--work-to'));
+});
+
+test('buildDaemonCommand → parseDaemonArgs: stay-alive + work-from/to round-trip', () => {
+  const argv = buildDaemonCommand({ accounts: ['a'], workFrom: 0, workTo: 24 });
+  const opts = parseDaemonArgs(argv);
+  assert.equal(opts.stayAlive, true, '--stay-alive должен парситься');
+  assert.equal(opts.workFrom, 0);
+  assert.equal(opts.workTo, 24);
+});
+
+test('buildDaemonCommand: --stay-alive идёт перед --live (порядок)', () => {
+  const argv = buildDaemonCommand({ accounts: ['a'], live: true });
+  const stayIdx = argv.indexOf('--stay-alive');
+  const liveIdx = argv.indexOf('--live');
+  assert.ok(stayIdx !== -1, '--stay-alive должен присутствовать');
+  assert.ok(liveIdx !== -1, '--live должен присутствовать');
+  assert.ok(stayIdx < liveIdx, '--stay-alive должен идти перед --live');
 });
 
 // ============================================================

@@ -63,6 +63,27 @@ export function addAccount(payload) {
 }
 
 /**
+ * Прочитать профиль аккаунта для формы правки: {ok, account, resume, salary, preferences}.
+ * Содержимое — PII; приходит по явному запросу открыть редактор (санкция владельца).
+ */
+export function readAccount(payload) {
+  const b = bridge();
+  return b ? b.readAccount(payload) : Promise.resolve(null);
+}
+
+/** Сохранить правку профиля существующего аккаунта (resume/salary/preferences). */
+export function updateAccount(payload) {
+  const b = bridge();
+  return b ? b.updateAccount(payload) : Promise.resolve(null);
+}
+
+/** Удалить аккаунт (папка профиля + сессия; логи сохраняются). */
+export function deleteAccount(payload) {
+  const b = bridge();
+  return b ? b.deleteAccount(payload) : Promise.resolve(null);
+}
+
+/**
  * Настройки демона расписания (M37.2): без payload → текущие `{settings}`;
  * с `{settings}` → мёрдж+сохранение, вернуть итог. Только параметры прогона (без live/PII).
  */
@@ -81,6 +102,16 @@ export function daemonStart(payload) {
 export function daemonStop() {
   const b = bridge();
   return b ? b.daemonStop() : Promise.resolve(null);
+}
+
+/**
+ * Поисковые параметры аккаунта (text/area/limit): без account → { map };
+ * account без search → { search }; account + search → { ok: true } (сохранение).
+ * Параметры поиска не являются PII.
+ */
+export function accountSearch(payload) {
+  const b = bridge();
+  return b ? b.accountSearch(payload) : Promise.resolve(null);
 }
 
 /**

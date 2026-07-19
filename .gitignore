@@ -21,13 +21,16 @@ logs/resources.jsonl
 logs/login-*.done
 logs/limit-state.json
 logs/*.log
+logs/*.jsonl
 data/*.md
 data/*.txt
 data/score-cache.json
 data/applied-cache.json
 data/message-threads-cache.json
 data/daemon-settings.json
+data/account-search.json*
 playwright-report/
+.playwright-cli/
 test-results/
 coverage/
 .nyc_output/
@@ -36,6 +39,7 @@ ralph/STOP
 ralph/runs/
 src/ui/dist/
 dist_electron/
+dist_build.log
 
 # Daemon control file (transient)
 DAEMON_STOP

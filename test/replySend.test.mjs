@@ -22,7 +22,10 @@ import {
  */
 function makeMockFrame({ editable = true, enabled = true, clickThrows = false, composerAppears = true } = {}) {
   const calls = {
-    locatorArgs: [],   // аргументы каждого вызова frame.locator(...)
+    locatorArgs: [],   // аргументы всех корневых и вложенных locator(...)
+    frameLocatorArgs: [],
+    nestedLocatorArgs: [],
+    first: 0,
     fill: [],          // аргументы каждого вызова textarea.fill(text)
     click: 0,          // количество вызовов button.click()
     isEditable: 0,
@@ -35,6 +38,15 @@ function makeMockFrame({ editable = true, enabled = true, clickThrows = false, c
     // textarea для фокуса перед вводом — это не «отправка», в счётчик не идёт.
     const isSendButton = /do-send-message/.test(selector);
     return {
+      locator(childSelector) {
+        calls.locatorArgs.push(childSelector);
+        calls.nestedLocatorArgs.push(childSelector);
+        return makeLocator(childSelector);
+      },
+      first() {
+        calls.first += 1;
+        return this;
+      },
       waitFor() {
         calls.waitFor += 1;
         return composerAppears
@@ -83,6 +95,7 @@ function makeMockFrame({ editable = true, enabled = true, clickThrows = false, c
   const frame = {
     locator(selector) {
       calls.locatorArgs.push(selector);
+      calls.frameLocatorArgs.push(selector);
       return makeLocator(selector);
     },
   };
@@ -343,7 +356,7 @@ test('sendReply click бросает: точный reason:"click_failed", нар
 // sendReply — кастомные selectors
 // ---------------------------------------------------------------------------
 
-test('sendReply кастомные selectors уважаются: frame.locator вызван с переданными селекторами', async () => {
+test('sendReply кастомные selectors уважаются: locator вызван с переданными селекторами', async () => {
   const { frame, calls } = makeMockFrame();
   const customSelectors = {
     newMessageText: '[data-qa="custom-textarea"]',
@@ -358,6 +371,17 @@ test('sendReply кастомные selectors уважаются: frame.locator �
     calls.locatorArgs.includes('[data-qa="custom-send"]'),
     'locator должен быть вызван с кастомным селектором кнопки',
   );
+});
+
+test('sendReply скоупит composer внутри первого chatik-layout', async () => {
+  const { frame, calls } = makeMockFrame();
+  await sendReply(frame, 'Привет', { confirmed: true });
+  assert.deepEqual(calls.frameLocatorArgs, ['[data-qa="chatik-layout"]']);
+  assert.equal(calls.first, 1, 'корневой chatik-layout должен быть ограничен через first()');
+  assert.deepEqual(calls.nestedLocatorArgs, [
+    '[data-qa="chatik-new-message-text"]',
+    '[data-qa="chatik-do-send-message"]',
+  ]);
 });
 
 test('sendReply без opts.selectors: используются CHAT_SELECTORS.composer', async () => {

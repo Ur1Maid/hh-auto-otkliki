@@ -19,6 +19,7 @@ files:
   # electron-builder вшивает сам). Только tray-PNG; build/icon.png остаётся вне пакета.
   - "build/tray-16.png"
   - "build/tray-32.png"
+  - "!**/.env"
   - "!src/ui/src/**/*"
   - "!**/*.test.mjs"
   - "!test/**/*"

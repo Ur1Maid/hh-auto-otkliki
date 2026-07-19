@@ -1,11 +1,11 @@
 // src/ui/src/views/Accounts.jsx — раздел «Аккаунты» (M25.2): карточка на аккаунт — статус
 // сессии, KPI, запущенные задачи, быстрые Старт/Стоп/Войти.
 
-import { useState } from 'preact/hooks';
+import { useState, useEffect } from 'preact/hooks';
 import { accounts, live, metrics, tasks } from '../state/data.js';
-import { start, stop, loginDone } from '../api.js';
+import { start, stop, loginDone, readAccount, updateAccount, deleteAccount, accountSearch } from '../api.js';
 import { pushToast } from '../state/toasts.js';
-import { Card, StatusDot, Badge, EmptyState, Skeleton, Button, TextField, NumberField } from '../components/primitives.jsx';
+import { Card, StatusDot, Badge, EmptyState, Skeleton, Button, TextField, NumberField, TextArea, Modal } from '../components/primitives.jsx';
 
 // Те же подписи живости, что и в старой панели (src/ui/app.js:232) и в Dashboard.jsx.
 const LIVENESS_LABEL = {
@@ -124,6 +124,85 @@ function AccountCard({ name, entry, accountTasks, stats }) {
   const [area, setArea] = useState('1');
   const [limit, setLimit] = useState('200');
 
+  // Загрузка сохранённых поисковых параметров при монтировании (alive-флаг как в Tasks.jsx).
+  useEffect(() => {
+    let alive = true;
+    accountSearch({ account: name }).then((json) => {
+      const s = json && json.search;
+      if (!alive || !s) return;
+      setText(s.text || '');
+      setArea(String(s.area ?? '1'));
+      setLimit(String(s.limit ?? 200));
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [name]);
+
+  // Правка/удаление профиля аккаунта (M-accounts-crud). Резюме/зарплата — PII: приходят в форму
+  // по явному открытию редактора (санкция владельца), в общий accounts-снимок не попадают.
+  const [editOpen, setEditOpen] = useState(false);
+  const [delOpen, setDelOpen] = useState(false);
+  const [eResume, setEResume] = useState('');
+  const [eSalary, setESalary] = useState('');
+  const [ePrefs, setEPrefs] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  // Открыть редактор: подтягиваем текущее содержимое профиля из backend, затем показываем модалку.
+  async function openEdit() {
+    setBusy(true);
+    try {
+      const json = await readAccount({ account: name });
+      if (!json || json.ok === false) {
+        pushToast('Не удалось открыть аккаунт: ' + ((json && json.error) || ''), 'error');
+        return;
+      }
+      setEResume(json.resume || '');
+      setESalary(json.salary || '');
+      setEPrefs(json.preferences || '');
+      setEditOpen(true);
+    } catch {
+      pushToast('Ошибка открытия аккаунта', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Сохранить правку профиля. Резюме обязательно (как при создании).
+  async function saveEdit() {
+    if (!eResume.trim()) { pushToast('Резюме обязательно', 'error'); return; }
+    setBusy(true);
+    try {
+      const json = await updateAccount({ account: name, resume: eResume, salary: eSalary, preferences: ePrefs });
+      if (!json || json.ok === false) {
+        pushToast('Не удалось сохранить: ' + ((json && json.error) || ''), 'error');
+      } else {
+        pushToast('Аккаунт сохранён: ' + name, 'success');
+        setEditOpen(false);
+      }
+    } catch {
+      pushToast('Ошибка сохранения', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Удалить аккаунт (после подтверждения). Список обновится опросом accounts (1с) — карточка уйдёт.
+  async function confirmDelete() {
+    setBusy(true);
+    try {
+      const json = await deleteAccount({ account: name });
+      if (!json || json.ok === false) {
+        pushToast('Не удалось удалить: ' + ((json && json.error) || ''), 'error');
+      } else {
+        pushToast('Аккаунт удалён: ' + name, 'success');
+        setDelOpen(false);
+      }
+    } catch {
+      pushToast('Ошибка удаления', 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const liveness = entry ? entry.liveness : 'idle';
   const running = new Set(accountTasks.map((t) => t && t.task));
   const loginRunning = running.has('login');
@@ -174,7 +253,11 @@ function AccountCard({ name, entry, accountTasks, stats }) {
           <Button
             variant="primary"
             disabled={pipelineAllRunning}
-            onClick={() => startPipeline(name, { text, area, limit }, running)}
+            onClick={async () => {
+              // Сохраняем поисковые параметры перед стартом (best-effort — сбой не блокирует запуск).
+              await accountSearch({ account: name, search: { text, area, limit: Number(limit) } }).catch(() => {});
+              await startPipeline(name, { text, area, limit }, running);
+            }}
           >
             Старт (всё)
           </Button>
@@ -197,8 +280,49 @@ function AccountCard({ name, entry, accountTasks, stats }) {
               Готово (сохранить вход)
             </Button>
           )}
+          <Button variant="ghost" disabled={busy} onClick={openEdit}>
+            Редактировать
+          </Button>
+          <Button variant="danger" disabled={busy} onClick={() => setDelOpen(true)}>
+            Удалить
+          </Button>
         </div>
       </div>
+
+      <Modal
+        open={editOpen}
+        title={'Редактировать аккаунт: ' + name}
+        onClose={() => setEditOpen(false)}
+        actions={
+          <>
+            <Button variant="ghost" onClick={() => setEditOpen(false)}>Отмена</Button>
+            <Button variant="primary" disabled={busy} onClick={saveEdit}>Сохранить</Button>
+          </>
+        }
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+          <TextArea label="Резюме (обязательно)" value={eResume} onInput={setEResume} rows={10} placeholder="Опыт, навыки, образование…" />
+          <TextArea label="Зарплатные ожидания" value={eSalary} onInput={setESalary} rows={3} placeholder="напр. от 250000 ₽, готов обсуждать" />
+          <TextArea label="Предпочтения" value={ePrefs} onInput={setEPrefs} rows={3} placeholder="удалёнка, стек, что важно…" />
+        </div>
+      </Modal>
+
+      <Modal
+        open={delOpen}
+        title={'Удалить аккаунт: ' + name}
+        onClose={() => setDelOpen(false)}
+        actions={
+          <>
+            <Button variant="ghost" onClick={() => setDelOpen(false)}>Отмена</Button>
+            <Button variant="danger" disabled={busy} onClick={confirmDelete}>Удалить</Button>
+          </>
+        }
+      >
+        <p style={{ margin: 0 }}>
+          Аккаунт «{name}» будет удалён: папка профиля (резюме, зарплата, предпочтения) и сохранённая
+          сессия входа. Логи истории останутся. Действие необратимо.
+        </p>
+      </Modal>
     </Card>
   );
 }

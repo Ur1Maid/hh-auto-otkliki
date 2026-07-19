@@ -61,7 +61,7 @@ export function createRunSummary() {
     }
 
     const scoredBy = result.scoredBy;
-    if (scoredBy === 'local') {
+    if (scoredBy === 'local' || scoredBy === 'local-fallback') {
       locallyScored += 1;
     } else if (scoredBy === 'model') {
       modelScored += 1;

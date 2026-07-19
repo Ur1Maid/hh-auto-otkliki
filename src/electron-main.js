@@ -35,14 +35,24 @@ import {
   handleTasks,
   handleAccounts,
   handleAddAccount,
+  handleReadAccount,
+  handleUpdateAccount,
+  handleDeleteAccount,
   handleDaemonSettings,
   handleDaemonStart,
   handleDaemonStop,
+  handleAccountSearch,
   defaultWriteLoginDone,
   defaultCreateAccount,
+  defaultReadAccount,
+  defaultUpdateAccount,
+  defaultDeleteAccount,
 } from './lib/dashboardActions.js';
 import { loadDaemonSettings, saveDaemonSettings } from './lib/daemonSettings.js';
+import { loadAccountSearchMap, saveAccountSearchOne } from './lib/accountSearchSettings.js';
+import { accountSearchPath } from './config.js';
 import { buildMtimeSignature, signatureChanged } from './lib/streamWatcher.js';
+import { focusExistingWindow } from './lib/electronWindow.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -52,6 +62,13 @@ const DAEMON_SETTINGS_PATH = join(dataDir, 'daemon-settings.json');
 const daemonSettingsDeps = {
   loadSettings: () => loadDaemonSettings(DAEMON_SETTINGS_PATH),
   saveSettings: (s) => saveDaemonSettings(DAEMON_SETTINGS_PATH, s),
+};
+
+// Поисковые параметры (text/area/limit) на аккаунт: data/account-search.json (git-ignored).
+// Только параметры поиска — без live/секретов/PII.
+const accountSearchDeps = {
+  loadMap: () => loadAccountSearchMap(accountSearchPath),
+  saveOne: (account, search) => saveAccountSearchOne(accountSearchPath, account, search),
 };
 
 // Период опроса mtime файлов статуса/ресурсов для живого пуша «Сейчас» (было SSE, M13.3).
@@ -64,7 +81,11 @@ const UI_DEV_URL = 'http://127.0.0.1:5173/';
 
 // Свой реестр задач: одна задача данного типа на аккаунт, трекинг PID (M11.8).
 // Аудит-лог запусков/остановок (M11.9) — только task/account/live/pid, без ключа/PII.
-const runner = createTaskRunner({ log: (msg) => console.log(msg) });
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) app.quit();
+const runner = hasSingleInstanceLock
+  ? createTaskRunner({ log: (msg) => console.log(msg) })
+  : null;
 
 let mainWindow = null;
 let tray = null;
@@ -187,11 +208,7 @@ async function stopAllTasks() {
 
 /** Показывает/восстанавливает главное окно (или пересоздаёт, если было закрыто). */
 async function showWindow() {
-  if (mainWindow) {
-    if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-    mainWindow.focus();
-  } else {
+  if (!focusExistingWindow(mainWindow)) {
     // Окно было закрыто полностью — создаём заново.
     await createWindow().catch((err) => {
       console.error(`[electron] не удалось открыть панель: ${err.message}`);
@@ -281,12 +298,19 @@ function registerIpc() {
   ipcMain.handle('dash:stop', (_e, payload) => handleStop(runner, payload || {}).body);
   ipcMain.handle('dash:login-done', async (_e, payload) => (await handleLoginDone(defaultWriteLoginDone, payload || {})).body);
   ipcMain.handle('dash:add-account', async (_e, payload) => (await handleAddAccount(defaultCreateAccount, payload || {})).body);
+  ipcMain.handle('dash:read-account', async (_e, payload) => (await handleReadAccount(defaultReadAccount, payload || {})).body);
+  ipcMain.handle('dash:update-account', async (_e, payload) => (await handleUpdateAccount(defaultUpdateAccount, payload || {})).body);
+  ipcMain.handle('dash:delete-account', async (_e, payload) =>
+    (await handleDeleteAccount(defaultDeleteAccount, runner, payload || {})).body);
 
   // Демон расписания (M37.2): чтение/запись настроек + старт/стоп долгоживущего процесса.
   ipcMain.handle('dash:daemon-settings', async (_e, payload) => (await handleDaemonSettings(daemonSettingsDeps, payload || {})).body);
   ipcMain.handle('dash:daemon-start', async (_e, payload) =>
     (await handleDaemonStart({ runner, loadSettings: daemonSettingsDeps.loadSettings }, payload || {})).body);
   ipcMain.handle('dash:daemon-stop', () => handleDaemonStop({ runner }).body);
+
+  // Поисковые параметры на аккаунт (text/area/limit): персист data/account-search.json.
+  ipcMain.handle('dash:account-search', async (_e, payload) => (await handleAccountSearch(accountSearchDeps, payload || {})).body);
 }
 
 /**
@@ -322,7 +346,11 @@ function startLivePush() {
   if (typeof livePushTimer.unref === 'function') livePushTimer.unref(); // не держим event loop
 }
 
-app.whenReady().then(async () => {
+if (hasSingleInstanceLock) app.on('second-instance', () => {
+  focusExistingWindow(mainWindow);
+});
+
+if (hasSingleInstanceLock) app.whenReady().then(async () => {
   try {
     // Первый запуск упакованного приложения: userData пуст — создаём каталоги состояния,
     // чтобы панель могла писать (login-sentinel и т.п.). Идемпотентно (recursive mkdir).
@@ -342,7 +370,7 @@ app.whenReady().then(async () => {
 
 // На Windows закрытие последнего окна не должно завершать приложение —
 // оно продолжает жить в трее. Поэтому window-all-closed НЕ вызывает app.quit().
-app.on('window-all-closed', () => {
+if (hasSingleInstanceLock) app.on('window-all-closed', () => {
   // Намеренно ничего не делаем: приложение живёт в трее до «Выйти».
 });
 
@@ -352,7 +380,7 @@ app.on('window-all-closed', () => {
 // задачами откладывается (preventDefault), best-effort стопит их через stopAllTasks()
 // (аудит-лог — только task/account, без ключа/PII) и повторяет quit; повторный проходит насквозь.
 let tasksStoppedOnQuit = false;
-app.on('before-quit', (event) => {
+if (hasSingleInstanceLock) app.on('before-quit', (event) => {
   if (livePushTimer) clearInterval(livePushTimer);
   if (tasksStoppedOnQuit) return;
   tasksStoppedOnQuit = true;

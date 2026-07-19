@@ -42,7 +42,7 @@ import { nodeSpawnEnv } from './lib/spawnEnv.js';
 import { microEditResume } from './lib/resumeEdit.js';
 import { loadAccountProfile } from './lib/accountProfile.js';
 import { launchBrowser } from './browser.js';
-import { rootDir, stateRoot, dataDir, envPath, logsDir, getAccountSummaryPath } from './config.js';
+import { rootDir, stateRoot, dataDir, envPath, logsDir, getAccountSummaryPath, accountSearchPath } from './config.js';
 import { runUsageCounter } from './lib/usageCounter.js';
 import { writeHeartbeatFile } from './lib/statusWriter.js';
 import { createResourceLogger } from './lib/resourceLog.js';
@@ -53,6 +53,7 @@ import { confirm } from './prompts.js';
 import { parseDaemonArgs, buildReviewChildArgs } from './lib/daemonArgs.js';
 import { loadThreadCache, saveThreadCache } from './lib/threadCache.js';
 import { loadLimitState, partitionByLimit } from './lib/limitState.js';
+import { loadAccountSearchMap, groupApplyBySearch } from './lib/accountSearchSettings.js';
 
 // Путь к review.js — дочерний процесс apply-прогона.
 const REVIEW_JS = path.join(rootDir, 'src', 'review.js');
@@ -82,6 +83,34 @@ const THREAD_CACHE_PATH = path.join(dataDir, 'message-threads-cache.json');
  */
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms > 0 ? ms : 0));
+}
+
+/**
+ * Спит waitMins минут кусками по 10 с, проверяя DAEMON_STOP_FILE и signalStop между кусками.
+ * При срабатывании стоп-флага выставляет внешний signalStop=true через callback и выходит.
+ * Используется и в IDLE, и в STOP (stay-alive).
+ *
+ * @param {number} waitMins
+ * @param {{ getSignalStop: () => boolean, setSignalStop: () => void }} stopCtl
+ * @returns {Promise<void>}
+ */
+async function idleSleep(waitMins, stopCtl) {
+  const totalMs = waitMins * 60 * 1000;
+  const chunkMs = 10_000;
+  let remaining = totalMs;
+  while (remaining > 0) {
+    const stopMid = isStopRequested({
+      stopFileExists: existsSync(DAEMON_STOP_FILE),
+      signalReceived: stopCtl.getSignalStop(),
+    });
+    if (stopMid) {
+      stopCtl.setSignalStop();
+      console.log('[daemon] Остановка во время ожидания.');
+      break;
+    }
+    await sleep(Math.min(chunkMs, remaining));
+    remaining -= chunkMs;
+  }
 }
 
 /**
@@ -132,27 +161,39 @@ export async function runApplyPass(opts, report) {
 
   console.log(`[daemon] → APPLY_RUN: аккаунты [${runnable.join(', ')}], dryRun=${opts.dryRun}`);
 
-  const childArgs = buildReviewChildArgs({
-    accounts: runnable,
-    text: opts.text,
-    area: opts.area,
-    search: opts.search,
-    limit: opts.limit,
-    dryRun: opts.dryRun,
-    autoApply: !opts.dryRun, // live-режим: авто-отклики включены, если dryRun=false
-  });
+  // Загружаем per-account поисковые параметры (data/account-search.json, best-effort).
+  // Аккаунты с одинаковым text+area+limit объединяются в одну группу → один спавн review.js.
+  // При отсутствии файла / нет переопределений → одна группа = текущее поведение (без регрессий).
+  const searchMap = await loadAccountSearchMap(accountSearchPath);
+  const defaults = { text: opts.text, area: opts.area, limit: opts.limit };
+  const groups = groupApplyBySearch(runnable, searchMap, defaults);
 
-  console.log('[daemon] review.js args:', childArgs.join(' '));
-
-  // Запоминаем момент перед запуском: ниже берём только summary, переписанные ЭТИМ
-  // прогоном (по mtime), чтобы вчерашний balanceExhausted не поднял ложный алерт.
+  // Группы запускаются последовательно: дочерние review.js пишут общие JSON-кэши через
+  // read-merge-write, поэтому параллельные процессы могли потерять изменения друг друга.
+  // Один startedAt на все спавны сохраняет freshness summary по mtime.
   const startedAt = Date.now();
-  const exitCode = await spawnNode([REVIEW_JS, ...childArgs]);
-  console.log(`[daemon] review.js завершился с кодом ${exitCode}`);
+  for (const group of groups) {
+    const childArgs = buildReviewChildArgs({
+      accounts: group.accounts,
+      text: group.text,
+      area: group.area,
+      search: opts.search,
+      limit: group.limit,
+      dryRun: opts.dryRun,
+      autoApply: !opts.dryRun, // live-режим: авто-отклики включены, если dryRun=false
+    });
 
-  // review.js — отдельный процесс со своим runUsageCounter, поэтому apiErrors/баланс/токены
-  // доходят до отчёта только через summary-*.json. Складываем их для алертинга и стоимости.
-  await foldApplyTokens(report, runnable, startedAt);
+    // Тег группой аккаунтов сохраняет связь лога с per-account поисковыми параметрами.
+    const tag = group.accounts.join(',');
+    console.log(`[daemon] [${tag}] review.js args:`, childArgs.join(' '));
+    const exitCode = await spawnNode([REVIEW_JS, ...childArgs]);
+    console.log(`[daemon] [${tag}] review.js завершился с кодом ${exitCode}`);
+  }
+
+  // Токены/ошибки сводим ПОСЛЕ завершения всех детей — последовательно (report не потокобезопасен под +=).
+  for (const group of groups) {
+    await foldApplyTokens(report, group.accounts, startedAt);
+  }
 }
 
 /**
@@ -587,6 +628,12 @@ export async function main() {
     console.log('\n[daemon] Получен Ctrl-C, остановка после текущего шага...');
   });
 
+  // Контроллер стоп-флага для idleSleep (замыкание на signalStop).
+  const stopCtl = {
+    getSignalStop: () => signalStop,
+    setSignalStop: () => { signalStop = true; },
+  };
+
   // --- Инициализация состояния ---
   const report = createDailyReport();
   const tracker = createProcessedTracker(); // идемпотентность сообщений за сессию
@@ -627,6 +674,8 @@ export async function main() {
       config: {
         messagesPollMinutes: opts.messagesPollMinutes,
         microEditMinutes: opts.microEditMinutes,
+        workFrom: opts.workFrom,
+        workTo: opts.workTo,
       },
     });
 
@@ -636,8 +685,15 @@ export async function main() {
     // d. Диспетч действия.
     switch (decision.action) {
       case ACTIONS.STOP: {
-        // Вне рабочих часов МСК — день закончен.
-        // Выход из while — ниже, по проверке decision.action === ACTIONS.STOP.
+        // Вне рабочих часов МСК.
+        if (opts.stayAlive && !opts.once) {
+          // stay-alive (панель): спим и продолжаем цикл — тогл остаётся включённым.
+          const waitMins = decision.nextCheckInMinutes ?? 15;
+          console.log(`[daemon] Вне рабочих часов МСК. Сплю ${waitMins} мин, демон остаётся включённым.`);
+          await idleSleep(waitMins, stopCtl);
+          break; // break из switch; цикл продолжается
+        }
+        // CLI / --once: день закончен — выход из while (ниже, по проверке decision.action).
         console.log('[daemon] Вне рабочих часов МСК. Демон останавливается до следующего рабочего окна.');
         break;
       }
@@ -675,25 +731,8 @@ export async function main() {
       case ACTIONS.IDLE: {
         const waitMins = decision.nextCheckInMinutes ?? 1;
         console.log(`[daemon] Ожидание ${waitMins.toFixed(1)} мин. до следующего шага...`);
-
-        // Спим кусками по 10 сек, проверяя SIGINT между ними.
-        const totalMs = waitMins * 60 * 1000;
-        const chunkMs = 10_000;
-        let remaining = totalMs;
-        while (remaining > 0) {
-          // Проверяем флаги остановки между сегментами сна.
-          const stopMid = isStopRequested({
-            stopFileExists: existsSync(DAEMON_STOP_FILE),
-            signalReceived: signalStop,
-          });
-          if (stopMid) {
-            console.log('[daemon] Остановка во время ожидания.');
-            signalStop = true; // пробрасываем, чтобы внешняя проверка тоже сработала
-            break;
-          }
-          await sleep(Math.min(chunkMs, remaining));
-          remaining -= chunkMs;
-        }
+        // Спим кусками по 10 сек через общий хелпер (тот же паттерн, что STOP stay-alive).
+        await idleSleep(waitMins, stopCtl);
         // IDLE не засчитывается как «реальная работа» для --once.
         break;
       }
@@ -702,8 +741,9 @@ export async function main() {
         console.log(`[daemon] Неизвестное действие: ${decision.action}`);
     }
 
-    // Выход из цикла по STOP-действию (goto_end: break выше выходит только из switch).
-    if (decision.action === ACTIONS.STOP) {
+    // Выход из цикла по STOP-действию.
+    // stay-alive && !once → демон спал выше в idleSleep и продолжает цикл; иначе — выход.
+    if (decision.action === ACTIONS.STOP && !(opts.stayAlive && !opts.once)) {
       break;
     }
 

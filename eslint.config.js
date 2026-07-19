@@ -1,17 +1,28 @@
 // ESLint flat config — минимальный, под ESM/Node 20 стиль этого репо.
-// Линтит src/** и test/**. Браузерный код панели теперь живёт отдельным файлом
-// src/ui/app.js (грузится в рендерер Electron) — под него отдельный блок с
-// браузерными глобалами ниже. Запуск: npm run lint.
+// Линтит src/** и test/**. Vite + Preact renderer в src/ui/src/** получает отдельный ESM/JSX-блок
+// с браузерными глобалами ниже. Запуск: npm run lint.
 
 import js from '@eslint/js';
 
 export default [
   {
-    ignores: ['node_modules/**', '.claude/**', 'ralph/logs/**', 'logs/**', 'data/**', '.hh-session/**', 'src/ui/vendor/**'],
+    ignores: [
+      'node_modules/**',
+      '.claude/**',
+      'ralph/logs/**',
+      'logs/**',
+      'data/**',
+      '.hh-session/**',
+      'coverage/**',
+      'dist_electron/**',
+      'src/ui/dist/**',
+      'src/ui/vendor/**',
+    ],
   },
   js.configs.recommended,
   {
-    files: ['src/**/*.js', 'test/**/*.mjs', '*.js'],
+    files: ['src/**/*.js', 'test/**/*.mjs', 'build/**/*.mjs', '*.js'],
+    ignores: ['src/ui/src/**'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'module',
@@ -28,6 +39,7 @@ export default [
         structuredClone: 'readonly',
         URL: 'readonly',
         Buffer: 'readonly',
+        performance: 'readonly',
         __dirname: 'readonly',
         globalThis: 'readonly',
         // Браузерный контекст: код внутри page.evaluate(() => …) исполняется в браузере
@@ -55,10 +67,36 @@ export default [
     },
   },
   {
-    // Рендерер Electron-панели (src/ui/app.js): классический браузерный скрипт, грузится
-    // в BrowserWindow через <script src>. Глобалы — браузерные (window.api из preload,
-    // Chart из CDN, DOM/таймеры), sourceType 'script' (нет import/export).
-    files: ['src/ui/**/*.js'],
+    // Vite + Preact renderer: ESM с JSX, выполняется в браузерном контексте Electron.
+    files: ['src/ui/src/**/*.{js,jsx}'],
+    languageOptions: {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      parserOptions: {
+        ecmaFeatures: { jsx: true },
+      },
+      globals: {
+        window: 'readonly',
+        document: 'readonly',
+        console: 'readonly',
+        alert: 'readonly',
+        setInterval: 'readonly',
+        clearInterval: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+        localStorage: 'readonly',
+        location: 'readonly',
+        getComputedStyle: 'readonly',
+      },
+    },
+    rules: {
+      'no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrors: 'none' }],
+      'no-empty': ['error', { allowEmptyCatch: true }],
+    },
+  },
+  {
+    // Legacy-скрипты в корне src/ui не используют import/export.
+    files: ['src/ui/*.js'],
     languageOptions: {
       ecmaVersion: 'latest',
       sourceType: 'script',

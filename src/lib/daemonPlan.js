@@ -9,7 +9,7 @@
 //   4. MICRO_EDIT     — настала каденция микро-правок резюме
 //   5. IDLE           — сейчас нечего делать; возвращает nextCheckInMinutes
 
-import { isWithinWorkingHours } from './schedule.js';
+import { isWithinWorkingHours, WORK_START_HOUR, WORK_END_HOUR } from './schedule.js';
 import { canRunNow, minutesUntilAllowed } from './microEditSchedule.js';
 
 /** Каденция поллинга сообщений по умолчанию (в минутах). */
@@ -17,6 +17,9 @@ export const MESSAGES_POLL_MINUTES = 15;
 
 /** Каденция микро-правок резюме по умолчанию (в минутах). */
 export const MICRO_EDIT_MINUTES = 30;
+
+/** Интервал повторной проверки (в минутах) когда демон вне рабочего окна (stayAlive-режим). */
+export const OUTSIDE_HOURS_RECHECK_MINUTES = 15;
 
 /** Доступные действия демона. */
 export const ACTIONS = Object.freeze({
@@ -67,9 +70,20 @@ export function decideNextAction({ now, state, config } = {}) {
   const messagesPollMinutes = normalizeMinutes(c.messagesPollMinutes, MESSAGES_POLL_MINUTES);
   const microEditMinutes = normalizeMinutes(c.microEditMinutes, MICRO_EDIT_MINUTES);
 
+  // Рабочее окно: из config (workFrom/workTo) или дефолты из schedule.js.
+  // undefined → isWithinWorkingHours использует свои дефолты (WORK_START_HOUR / WORK_END_HOUR).
+  const workFrom = (Number.isFinite(c.workFrom) && c.workFrom >= 0 && c.workFrom <= 23)
+    ? c.workFrom : WORK_START_HOUR;
+  const workTo = (Number.isFinite(c.workTo) && c.workTo >= 1 && c.workTo <= 24)
+    ? c.workTo : WORK_END_HOUR;
+
   // 1. Вне рабочих часов МСК — стоп.
-  if (!isWithinWorkingHours(now)) {
-    return { action: ACTIONS.STOP, reason: 'outside_working_hours' };
+  if (!isWithinWorkingHours(now, workFrom, workTo)) {
+    return {
+      action: ACTIONS.STOP,
+      reason: 'outside_working_hours',
+      nextCheckInMinutes: OUTSIDE_HOURS_RECHECK_MINUTES,
+    };
   }
 
   // 2. Стартовый прогон не выполнен.

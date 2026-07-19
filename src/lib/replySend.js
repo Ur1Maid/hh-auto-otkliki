@@ -112,12 +112,15 @@ export async function sendReply(frame, text, opts = {}) {
   // 3. DOM-взаимодействие — всё в try/catch, наружу не бросаем.
   try {
     const sel = opts.selectors ?? CHAT_SELECTORS.composer;
+    // При inline-рендере frame — вся страница hh.ru, поэтому скоупим composer внутри
+    // корня chatik, чтобы не совпасть с полем или кнопкой другого чат-виджета.
+    const root = frame.locator(CHAT_SELECTORS.threadList.layout).first();
 
     // ЖДЁМ composer (чинили composer_not_editable на всех тредах, 2026-07-04): после прямого
     // goto на /chat/<id> поле ввода монтируется позже сообщений — мгновенный isEditable ловил
     // «ещё не готов» и валил отправку. У закрытого треда composer не появится вовсе
     // (hh-closed-thread-no-composer) — waitFor честно истечёт и вернём прежний reason.
-    const textarea = frame.locator(sel.newMessageText);
+    const textarea = root.locator(sel.newMessageText);
     const appeared = await textarea
       .waitFor({ state: 'visible', timeout: 7000 })
       .then(() => true)
@@ -140,7 +143,7 @@ export async function sendReply(frame, text, opts = {}) {
     }
 
     // Ждём АКТИВАЦИИ кнопки (React включает её только увидев текст) — poll до ~2с.
-    const button = frame.locator(sel.sendButton);
+    const button = root.locator(sel.sendButton);
     let enabled = false;
     for (let i = 0; i < 8 && !enabled; i += 1) {
       enabled = await button.isEnabled().catch(() => false);

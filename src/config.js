@@ -33,12 +33,18 @@ export const envPath = path.join(stateRoot, '.env');
 export const accountsConfigDir = path.join(configDir, 'accounts');
 export const logPath = path.join(logsDir, 'responses-log.jsonl');
 export const resourcesLogPath = path.join(logsDir, 'resources.jsonl');
+export const accountSearchPath = path.join(dataDir, 'account-search.json');
 
 export function normalizeAccountName(account = 'default') {
   return String(account || 'default')
     .trim()
     .replace(/[^\w.-]+/g, '-')
-    .replace(/^-+|-+$/g, '') || 'default';
+    .replace(/^-+|-+$/g, '')
+    // Имя из одних точек ('.', '..', '...') → path-traversal ('..' = родитель) при
+    // path.join. Схлопываем в 'default' (безобидный чокпоинт), чтобы getAccountConfigDir/
+    // getAccountSessionDir никогда не указывали ВЫШЕ каталога accounts. Обычные имена с
+    // точками ('.env', 'a.b') не трогаем — сегмент с буквой не является traversal.
+    .replace(/^\.+$/, '') || 'default';
 }
 
 export function getAccountSessionDir(account = 'default') {

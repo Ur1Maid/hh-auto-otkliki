@@ -20,6 +20,9 @@ test('parseDaemonArgs: без аргументов → дефолты безоп
   assert.equal(opts.once, false, 'once дефолт false');
   assert.equal(opts.messagesPollMinutes, 15, 'messagesPollMinutes дефолт 15');
   assert.equal(opts.microEditMinutes, 30, 'microEditMinutes дефолт 30');
+  assert.equal(opts.workFrom, undefined, 'workFrom дефолт undefined');
+  assert.equal(opts.workTo, undefined, 'workTo дефолт undefined');
+  assert.equal(opts.stayAlive, false, 'stayAlive дефолт false');
 });
 
 test('parseDaemonArgs: undefined → дефолты (не бросает)', () => {
@@ -343,4 +346,54 @@ test('buildReviewChildArgs: area="2" → --area 2 в argv', () => {
   const idx = argv.indexOf('--area');
   assert.ok(idx !== -1, '--area должен присутствовать');
   assert.equal(argv[idx + 1], '2');
+});
+
+// ============================================================
+// parseDaemonArgs — --work-from / --work-to / --stay-alive
+// ============================================================
+
+test('parseDaemonArgs: --work-from 8 → workFrom 8', () => {
+  assert.equal(parseDaemonArgs(['--work-from', '8']).workFrom, 8);
+});
+
+test('parseDaemonArgs: --work-to 20 → workTo 20', () => {
+  assert.equal(parseDaemonArgs(['--work-to', '20']).workTo, 20);
+});
+
+test('parseDaemonArgs: --work-from 0 → workFrom 0 (граница, валидно)', () => {
+  assert.equal(parseDaemonArgs(['--work-from', '0']).workFrom, 0);
+});
+
+test('parseDaemonArgs: --work-to 24 → workTo 24 (граница, валидно)', () => {
+  assert.equal(parseDaemonArgs(['--work-to', '24']).workTo, 24);
+});
+
+test('parseDaemonArgs: --work-from вне диапазона (24) → undefined (игнорируется)', () => {
+  assert.equal(parseDaemonArgs(['--work-from', '24']).workFrom, undefined);
+});
+
+test('parseDaemonArgs: --work-to вне диапазона (0) → undefined (игнорируется)', () => {
+  assert.equal(parseDaemonArgs(['--work-to', '0']).workTo, undefined);
+});
+
+test('parseDaemonArgs: --work-from мусор → undefined (не бросает)', () => {
+  assert.equal(parseDaemonArgs(['--work-from', 'abc']).workFrom, undefined);
+});
+
+test('parseDaemonArgs: --work-to мусор → undefined (не бросает)', () => {
+  assert.equal(parseDaemonArgs(['--work-to', 'abc']).workTo, undefined);
+});
+
+test('parseDaemonArgs: --work-from и --work-to отсутствуют → оба undefined', () => {
+  const opts = parseDaemonArgs(['--accounts', 'x']);
+  assert.equal(opts.workFrom, undefined);
+  assert.equal(opts.workTo, undefined);
+});
+
+test('parseDaemonArgs: --stay-alive → stayAlive true', () => {
+  assert.equal(parseDaemonArgs(['--stay-alive']).stayAlive, true);
+});
+
+test('parseDaemonArgs: без --stay-alive → stayAlive false', () => {
+  assert.equal(parseDaemonArgs(['--accounts', 'x']).stayAlive, false);
 });

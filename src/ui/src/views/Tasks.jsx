@@ -92,6 +92,65 @@ function fmtResetShort(iso) {
   return pad2(d.getHours()) + ':' + pad2(d.getMinutes()) + ' ' + pad2(d.getDate()) + '.' + pad2(d.getMonth() + 1);
 }
 
+// Строка поиска на один аккаунт в секции расписания: читает/пишет через accountSearch IPC.
+// Хуки в отдельном компоненте — нельзя вызывать hooks в цикле .map() родителя (правила hooks).
+function AccountSearchRow({ account }) {
+  const [text, setText] = useState('');
+  const [area, setArea] = useState('');
+  const [limit, setLimit] = useState('');
+
+  // Разовая загрузка сохранённых per-account параметров при монтировании.
+  useEffect(() => {
+    let alive = true;
+    api.accountSearch({ account }).then((json) => {
+      const s = json && json.search;
+      if (!alive || !s) return;
+      setText(s.text || '');
+      setArea(String(s.area == null ? '' : s.area));
+      setLimit(String(s.limit == null ? '' : s.limit));
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [account]);
+
+  // Сохранение при изменении любого поля (best-effort).
+  function save(nextText, nextArea, nextLimit) {
+    const l = Number(nextLimit);
+    api.accountSearch({
+      account,
+      search: {
+        text: nextText.trim(),
+        area: nextArea.trim(),
+        limit: Number.isFinite(l) && l > 0 ? l : 0,
+      },
+    }).catch(() => {});
+  }
+
+  return (
+    <div style={{ display: 'flex', alignItems: 'flex-end', gap: 'var(--sp-2)', flexWrap: 'wrap', marginBottom: 'var(--sp-2)' }}>
+      <span style={{ minWidth: '80px', fontSize: '13px', fontWeight: 500 }}>{account}</span>
+      <TextField
+        label="Текст"
+        value={text}
+        onInput={(v) => { setText(v); save(v, area, limit); }}
+        placeholder="text"
+      />
+      <TextField
+        label="Регион"
+        value={area}
+        onInput={(v) => { setArea(v); save(text, v, limit); }}
+        placeholder="area"
+      />
+      <NumberField
+        label="Лимит"
+        value={limit}
+        onInput={(v) => { setLimit(v); save(text, area, v); }}
+        min={1}
+        placeholder="limit"
+      />
+    </div>
+  );
+}
+
 // Секция «Расписание» (M37.3): управление долгоживущим демоном (daemon.js в режиме цикла).
 // Настройки читаются/пишутся через IPC (M37.2, dash:daemon-settings); статус — из снимка задач
 // (task === 'daemon'; реестр снимает запись при выходе процесса — alive-по-pid, M37.1).
@@ -103,6 +162,8 @@ function ScheduleSection() {
   const [dMsg, setDMsg] = useState('15');
   const [dMicro, setDMicro] = useState('30');
   const [dReplyAuto, setDReplyAuto] = useState(false);
+  const [dFrom, setDFrom] = useState('9');
+  const [dTo, setDTo] = useState('18');
 
   // Разовая загрузка сохранённых настроек при монтировании (без моста — no-op, поля дефолтны).
   useEffect(() => {
@@ -117,6 +178,8 @@ function ScheduleSection() {
       setDMsg(String(s.messagesPollMinutes == null ? 15 : s.messagesPollMinutes));
       setDMicro(String(s.microEditMinutes == null ? 30 : s.microEditMinutes));
       setDReplyAuto(s.replyAuto === true);
+      setDFrom(String(s.workFrom == null ? 9 : s.workFrom));
+      setDTo(String(s.workTo == null ? 18 : s.workTo));
     }).catch(() => {});
     return () => { alive = false; };
   }, []);
@@ -131,6 +194,8 @@ function ScheduleSection() {
       messagesPollMinutes: Number(dMsg),
       microEditMinutes: Number(dMicro),
       replyAuto: dReplyAuto,
+      workFrom: Number(dFrom),
+      workTo: Number(dTo),
     };
   }
 
@@ -189,9 +254,36 @@ function ScheduleSection() {
         <NumberField label="Микроправка резюме, мин" value={dMicro} onInput={setDMicro} min={1} placeholder="30" />
       </div>
       <div style={{ ...rowStyle, marginTop: 'var(--sp-2)' }}>
+        <Toggle
+          checked={Number(dFrom) === 0 && Number(dTo) === 24}
+          onChange={(on) => { if (on) { setDFrom('0'); setDTo('24'); } else { setDFrom('9'); setDTo('18'); } }}
+          label="Круглосуточно"
+        />
+        <NumberField label="Работать с (час МСК)" value={dFrom} onInput={setDFrom} min={0} max={23} placeholder="9" />
+        <NumberField label="по (час МСК)" value={dTo} onInput={setDTo} min={1} max={24} placeholder="18" />
+      </div>
+      <div style={{ ...rowStyle, marginTop: 'var(--sp-2)' }}>
         <Toggle checked={dReplyAuto} onChange={setDReplyAuto} label="Авто-отправка ответов (только в live)" />
         <Button variant="ghost" onClick={save}>Сохранить настройки</Button>
       </div>
+      {/* Поиск по аккаунтам: per-account text/area/limit переопределяют дефолты выше */}
+      {(() => {
+        const accs = dAccounts
+          ? dAccounts.split(',').map((s) => s.trim()).filter(Boolean)
+          : accounts.value;
+        if (accs.length === 0) return null;
+        return (
+          <div style={{ marginTop: 'var(--sp-3)' }}>
+            <div style={{ fontSize: '13px', fontWeight: 600, marginBottom: 'var(--sp-1)' }}>
+              Поиск по аккаунтам
+            </div>
+            <div style={{ fontSize: '12px', color: 'var(--fg-muted)', marginBottom: 'var(--sp-2)' }}>
+              Per-account значения переопределяют дефолты выше (оставьте поле пустым, чтобы использовать дефолт).
+            </div>
+            {accs.map((acc) => <AccountSearchRow key={acc} account={acc} />)}
+          </div>
+        );
+      })()}
     </Card>
   );
 }

@@ -10,8 +10,11 @@
 
 import { loadCache, saveCache } from './scoreCache.js';
 
-// Дефолты совпадают с parseDaemonArgs (daemonArgs.js:44-57), чтобы панель показывала то же,
-// что демон применил бы без флагов. accounts по умолчанию пуст — оператор выбирает явно.
+// accounts по умолчанию пуст — оператор выбирает явно.
+// replyAuto по умолчанию TRUE (агрессивный режим панели, санкция владельца 2026-07-06): свежая
+// панель авто-отправляет чат-ответы. ОТЛИЧАЕТСЯ от parseDaemonArgs (CLI-дефолт остаётся false —
+// safe для терминала/тестов). Инвариант safety сохранён: buildDaemonCommand добавляет
+// --reply-auto только при replyAuto && live; в dry-run сообщения не уходят никогда.
 export const DEFAULT_DAEMON_SETTINGS = Object.freeze({
   accounts: [],
   text: '',
@@ -19,7 +22,9 @@ export const DEFAULT_DAEMON_SETTINGS = Object.freeze({
   limit: 200,
   messagesPollMinutes: 15,
   microEditMinutes: 30,
-  replyAuto: false,
+  replyAuto: true,
+  workFrom: 9,
+  workTo: 18,
 });
 
 /** Массив/строка-через-запятую → список непустых trimmed-алиасов. */
@@ -45,6 +50,21 @@ function posNum(v, dflt) {
 }
 
 /**
+ * Целое в диапазоне [lo, hi]; нецелое → floor; вне диапазона или невалидное → dflt.
+ *
+ * @param {*} v
+ * @param {number} lo  — минимальное допустимое значение (включительно)
+ * @param {number} hi  — максимальное допустимое значение (включительно)
+ * @param {number} dflt
+ * @returns {number}
+ */
+function clampedInt(v, lo, hi, dflt) {
+  if (v == null) return dflt;
+  const n = Math.floor(Number(v));
+  return (Number.isFinite(n) && n >= lo && n <= hi) ? n : dflt;
+}
+
+/**
  * Нормализует произвольный объект в валидные настройки демона: мёрдж с дефолтами,
  * валидация чисел (limit — целое ≥1; интервалы — >0), accounts → массив непустых.
  * Возвращает объект РОВНО с известными ключами (лишние отбрасываются). Никогда не бросает.
@@ -63,7 +83,19 @@ export function normalizeDaemonSettings(raw) {
     limit: posInt(s.limit, DEFAULT_DAEMON_SETTINGS.limit),
     messagesPollMinutes: posNum(s.messagesPollMinutes, DEFAULT_DAEMON_SETTINGS.messagesPollMinutes),
     microEditMinutes: posNum(s.microEditMinutes, DEFAULT_DAEMON_SETTINGS.microEditMinutes),
-    replyAuto: s.replyAuto === true,
+    // Ключ отсутствует → дефолт true (агрессивный режим). Ключ присутствует → строгий boolean:
+    // только буквальный true включает; false/'true'/1/мусор → false (не даём truthy-мусору
+    // молча включить авто-отправку — safety сохранён).
+    replyAuto: ('replyAuto' in s) ? s.replyAuto === true : DEFAULT_DAEMON_SETTINGS.replyAuto,
+    // Рабочие часы МСК: workFrom ∈ [0,23], workTo ∈ [1,24].
+    // Если workTo <= workFrom — инвертированное/пустое окно, оба сбрасываются в дефолты 9/18.
+    ...(() => {
+      const wf = clampedInt(s.workFrom, 0, 23, DEFAULT_DAEMON_SETTINGS.workFrom);
+      const wt = clampedInt(s.workTo, 1, 24, DEFAULT_DAEMON_SETTINGS.workTo);
+      return (wt <= wf)
+        ? { workFrom: DEFAULT_DAEMON_SETTINGS.workFrom, workTo: DEFAULT_DAEMON_SETTINGS.workTo }
+        : { workFrom: wf, workTo: wt };
+    })(),
   };
 }
 

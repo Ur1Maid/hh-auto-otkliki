@@ -45,6 +45,7 @@ Concrete code or a real case.
 | `hh-resume-update-is-experience-edit` | hh-ru, resume |
 | `hh-selectors-text-based` | playwright, hh-ru, selectors |
 | `panel-daemon-spawned-no-stdin` | electron, daemon |
+| `serena-health-check-needs-utf8` | windows, serena, python, encoding |
 | `windows-shell-ampersand` | windows, shell |
 | `worktree-isolation-for-parallel-branches` | git, worktree, ralph |
 

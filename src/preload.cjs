@@ -15,10 +15,18 @@ contextBridge.exposeInMainWorld('api', {
   stop: (payload) => ipcRenderer.invoke('dash:stop', payload),
   loginDone: (payload) => ipcRenderer.invoke('dash:login-done', payload),
   addAccount: (payload) => ipcRenderer.invoke('dash:add-account', payload),
+  // Управление существующим аккаунтом: чтение профиля для формы правки, сохранение, удаление.
+  // readAccount/updateAccount возят resume/salary (PII) по явному запросу владельца открыть
+  // редактор — санкция 2026-07-06 (security.md «Account-management channel»).
+  readAccount: (payload) => ipcRenderer.invoke('dash:read-account', payload),
+  updateAccount: (payload) => ipcRenderer.invoke('dash:update-account', payload),
+  deleteAccount: (payload) => ipcRenderer.invoke('dash:delete-account', payload),
   // Демон расписания (M37.2): чтение/запись настроек + старт/стоп долгоживущего процесса.
   daemonSettings: (payload) => ipcRenderer.invoke('dash:daemon-settings', payload),
   daemonStart: (payload) => ipcRenderer.invoke('dash:daemon-start', payload),
   daemonStop: () => ipcRenderer.invoke('dash:daemon-stop'),
+  // Поисковые параметры на аккаунт (text/area/limit), персист data/account-search.json.
+  accountSearch: (payload) => ipcRenderer.invoke('dash:account-search', payload),
   // Управление frameless-окном (M33.1) — кнопки кастомного титлбара (Titlebar.jsx, M33.2).
   win: {
     minimize: () => ipcRenderer.invoke('win:minimize'),

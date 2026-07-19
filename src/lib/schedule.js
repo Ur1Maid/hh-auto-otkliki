@@ -55,14 +55,17 @@ export function mskParts(date) {
 
 /**
  * Проверяет, попадает ли переданный момент в рабочие часы по МСК.
- * Рабочий диапазон: [WORK_START_HOUR, WORK_END_HOUR) — 7 дней в неделю.
+ * Рабочий диапазон: [startHour, endHour) — 7 дней в неделю.
+ * 24/7-режим: startHour=0, endHour=24 → всегда true (hour ∈ [0,23]).
  *
  * @param {Date} date
+ * @param {number} [startHour=WORK_START_HOUR] — начало окна (включительно), 0–23
+ * @param {number} [endHour=WORK_END_HOUR]     — конец окна (исключительно), 1–24
  * @returns {boolean}
  */
-export function isWithinWorkingHours(date) {
+export function isWithinWorkingHours(date, startHour = WORK_START_HOUR, endHour = WORK_END_HOUR) {
   const { hour } = mskParts(date);
-  return hour >= WORK_START_HOUR && hour < WORK_END_HOUR;
+  return hour >= startHour && hour < endHour;
 }
 
 /**

@@ -40,6 +40,8 @@ function makeRunner(overrides = {}) {
     daemonPath: '/repo/src/daemon.js',
     loginPath: '/repo/src/login.js',
     now: () => 1000,
+    platform: 'linux',
+    useProcessGroups: false,
     ...overrides.deps,
   });
   return { runner, spawnCalls, children };
@@ -103,6 +105,13 @@ test('start: повторный старт той же задачи на том 
   assert.equal(r2.ok, false);
   assert.equal(r2.status, 409);
   // Второй спавн не произошёл.
+  assert.equal(spawnCalls.length, 1);
+});
+
+test('start: регистр имени аккаунта не обходит duplicate guard', () => {
+  const { runner, spawnCalls } = makeRunner();
+  assert.equal(runner.start({ task: 'messages', account: 'Ivan' }).ok, true);
+  assert.equal(runner.start({ task: 'messages', account: 'ivan' }).status, 409);
   assert.equal(spawnCalls.length, 1);
 });
 
@@ -225,7 +234,7 @@ test('exit/close дочернего процесса освобождает ак
 });
 
 // --- stop: kill трекаемого процесса ---
-test('stop: killит процесс и освобождает аккаунт', () => {
+test('stop: killит процесс и держит запись до его exit', () => {
   const { runner, children } = makeRunner();
   runner.start({ task: 'messages', account: 'acc1' });
   const r = runner.stop({ account: 'acc1' });
@@ -233,7 +242,31 @@ test('stop: killит процесс и освобождает аккаунт', (
   assert.equal(r.status, 200);
   assert.equal(r.task, 'messages');
   assert.equal(children[0].killed, true);
+  assert.equal(runner.list().length, 1, 'до exit процесс всё ещё считается активным');
+  children[0].emit('exit', 0);
   assert.equal(runner.list().length, 0);
+});
+
+test('beginAccountDelete: stopping-задача блокирует удаление до exit', () => {
+  const { runner, children } = makeRunner();
+  runner.start({ task: 'messages', account: 'acc1' });
+  runner.stop({ account: 'acc1' });
+
+  assert.equal(runner.beginAccountDelete('acc1').status, 409);
+  children[0].emit('exit', 0);
+  assert.equal(runner.beginAccountDelete('acc1').ok, true);
+  runner.endAccountDelete('acc1');
+});
+
+test('beginAccountDelete: reservation и active task сравнивают account без учёта регистра', () => {
+  const { runner } = makeRunner();
+  assert.equal(runner.beginAccountDelete('Ivan').ok, true);
+  assert.equal(runner.start({ task: 'messages', account: 'ivan' }).status, 409);
+  runner.endAccountDelete('IVAN');
+
+  assert.equal(runner.start({ task: 'messages', account: 'Ivan' }).ok, true);
+  assert.equal(runner.beginAccountDelete('ivan').status, 409);
+  assert.equal(runner.beginAccountDelete('DEFAULT').status, 400);
 });
 
 test('stop: нет задачи для аккаунта → 404', () => {
@@ -250,12 +283,208 @@ test('stop: пустой account → 400', () => {
   assert.equal(r.status, 400);
 });
 
-test('stop: kill бросает — не падает, аккаунт освобождён', () => {
+test('stop: kill бросает — не падает, запись остаётся до exit', () => {
   const { runner, children } = makeRunner();
   runner.start({ task: 'messages', account: 'acc1' });
   children[0].kill = () => { throw new Error('already dead'); };
   const r = runner.stop({ account: 'acc1' });
-  assert.equal(r.ok, true);
+  assert.equal(r.ok, false);
+  assert.equal(r.status, 500);
+  assert.equal(runner.list().length, 1);
+  children[0].emit('exit', 0);
+  assert.equal(runner.list().length, 0);
+});
+
+test('stop: Windows освобождает запись только после успешного taskkill дерева', () => {
+  const killedPids = [];
+  const { runner, children } = makeRunner({
+    deps: {
+      platform: 'win32',
+      killProcessTree: (pid) => {
+        killedPids.push(pid);
+        return true;
+      },
+    },
+  });
+  runner.start({ task: 'apply', account: 'acc1' });
+
+  const result = runner.stop({ account: 'acc1' });
+
+  assert.equal(result.ok, true);
+  assert.deepEqual(killedPids, [5000]);
+  assert.equal(runner.list().length, 1, 'taskkill подтверждён, но ждём exit parent');
+  children[0].emit('exit', null, 'SIGTERM');
+  assert.equal(runner.list().length, 0, 'taskkill /T подтвердил завершение всего дерева');
+});
+
+test('stop: ошибка Windows taskkill возвращает 500 и fail-closed сохраняет запись', () => {
+  const { runner } = makeRunner({
+    deps: { platform: 'win32', killProcessTree: () => false },
+  });
+  runner.start({ task: 'apply', account: 'acc1' });
+
+  const result = runner.stop({ account: 'acc1' });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 500);
+  assert.equal(runner.list().length, 1);
+  assert.equal(runner.beginAccountDelete('acc1').status, 409);
+});
+
+test('stop: POSIX process group ждёт ESRCH, затем после grace посылает SIGKILL', () => {
+  let groupState = 'alive';
+  const signals = [];
+  const timers = [];
+  const schedule = (fn, delay) => {
+    const timer = { fn, delay, cancelled: false };
+    timers.push(timer);
+    return timer;
+  };
+  const { runner, children, spawnCalls } = makeRunner({
+    deps: {
+      platform: 'darwin',
+      useProcessGroups: true,
+      signalProcessGroup: (pid, signal) => signals.push([pid, signal]),
+      processGroupState: () => groupState,
+      schedule,
+      cancelSchedule: (timer) => { timer.cancelled = true; },
+    },
+  });
+  runner.start({ task: 'apply', account: 'acc1' });
+  assert.equal(spawnCalls[0].opts.detached, true);
+
+  assert.equal(runner.stop({ account: 'acc1' }).ok, true);
+  assert.deepEqual(signals, [[5000, 'SIGTERM']]);
+  assert.equal(runner.stop({ account: 'acc1' }).ok, true, 'повторный stop идемпотентен');
+  assert.deepEqual(signals, [[5000, 'SIGTERM']], 'повторный stop не дублирует сигнал');
+  children[0].emit('exit', null, 'SIGTERM');
+  assert.equal(runner.list().length, 1, 'parent exit недостаточен, пока PGID существует');
+
+  timers.find((timer) => timer.delay === 2_000).fn();
+  assert.deepEqual(signals.at(-1), [5000, 'SIGKILL']);
+  groupState = 'gone';
+  timers.find((timer) => timer.delay === 100 && !timer.cancelled).fn();
+  assert.equal(runner.list().length, 0);
+});
+
+test('stop: ESRCH при POSIX SIGTERM подтверждает исчезновение группы без залипания', () => {
+  const { runner, children } = makeRunner({
+    deps: {
+      platform: 'darwin',
+      useProcessGroups: true,
+      signalProcessGroup: () => {
+        const error = new Error('no such process group');
+        error.code = 'ESRCH';
+        throw error;
+      },
+      processGroupState: () => { throw new Error('probe не нужен после ESRCH'); },
+    },
+  });
+  runner.start({ task: 'apply', account: 'acc1' });
+
+  assert.equal(runner.stop({ account: 'acc1' }).ok, true);
+  assert.equal(runner.list().length, 1, 'до parent exit запись сохраняется');
+  children[0].emit('exit', null, 'SIGTERM');
+  assert.equal(runner.list().length, 0);
+});
+
+test('stop: ESRCH при grace SIGKILL подтверждает исчезновение группы', () => {
+  let signalCount = 0;
+  const timers = [];
+  const { runner, children } = makeRunner({
+    deps: {
+      platform: 'darwin',
+      useProcessGroups: true,
+      signalProcessGroup: () => {
+        signalCount++;
+        if (signalCount === 1) return;
+        const error = new Error('no such process group');
+        error.code = 'ESRCH';
+        throw error;
+      },
+      processGroupState: () => 'alive',
+      schedule: (fn, delay) => {
+        const timer = { fn, delay, cancelled: false };
+        timers.push(timer);
+        return timer;
+      },
+      cancelSchedule: (timer) => { timer.cancelled = true; },
+    },
+  });
+  runner.start({ task: 'apply', account: 'acc1' });
+  assert.equal(runner.stop({ account: 'acc1' }).ok, true);
+
+  timers.find((timer) => timer.delay === 2_000).fn();
+
+  assert.equal(signalCount, 2);
+  assert.equal(runner.list().length, 1, 'после ESRCH ждём parent exit');
+  children[0].emit('exit', null, 'SIGKILL');
+  assert.equal(runner.list().length, 0);
+});
+
+test('stop: ошибка проверки POSIX process group возвращает 500 и блокирует удаление', () => {
+  const { runner } = makeRunner({
+    deps: {
+      platform: 'darwin',
+      useProcessGroups: true,
+      signalProcessGroup: () => {},
+      processGroupState: () => 'error',
+    },
+  });
+  runner.start({ task: 'apply', account: 'acc1' });
+
+  const result = runner.stop({ account: 'acc1' });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 500);
+  assert.equal(runner.list().length, 1);
+  assert.equal(runner.beginAccountDelete('acc1').status, 409);
+});
+
+test('stop: timeout ожидания POSIX process group остаётся fail-closed', () => {
+  const timers = [];
+  const { runner } = makeRunner({
+    deps: {
+      platform: 'darwin',
+      useProcessGroups: true,
+      signalProcessGroup: () => {},
+      processGroupState: () => 'alive',
+      schedule: (fn, delay) => {
+        const timer = { fn, delay, cancelled: false };
+        timers.push(timer);
+        return timer;
+      },
+      cancelSchedule: (timer) => { timer.cancelled = true; },
+    },
+  });
+  runner.start({ task: 'apply', account: 'acc1' });
+  assert.equal(runner.stop({ account: 'acc1' }).ok, true);
+
+  timers.find((timer) => timer.delay === 10_000).fn();
+
+  assert.equal(runner.list().length, 1);
+  assert.equal(runner.stop({ account: 'acc1' }).status, 500);
+  assert.equal(runner.beginAccountDelete('acc1').status, 409);
+});
+
+test('natural POSIX parent exit держит запись до исчезновения process group', () => {
+  let groupState = 'alive';
+  let poll;
+  const { runner, children } = makeRunner({
+    deps: {
+      platform: 'darwin',
+      useProcessGroups: true,
+      processGroupState: () => groupState,
+      schedule: (fn) => { poll = fn; return {}; },
+      cancelSchedule: () => {},
+    },
+  });
+  runner.start({ task: 'apply', account: 'acc1' });
+
+  children[0].emit('exit', 1);
+  assert.equal(runner.list().length, 1);
+  groupState = 'gone';
+  poll();
   assert.equal(runner.list().length, 0);
 });
 
@@ -273,7 +502,10 @@ test('stop: с task-фильтром останавливает только у�
   // apply-child убит, messages — нет.
   assert.equal(children[0].killed, true);
   assert.equal(children[1].killed, false);
-  // В реестре остался только messages.
+  // До exit обе записи остаются: удаление аккаунта не должно пройти, пока apply жив.
+  assert.equal(runner.list().length, 2);
+  children[0].emit('exit', 0);
+  // После exit apply в реестре остался только messages.
   assert.equal(runner.list().length, 1);
   assert.equal(runner.list()[0].task, 'messages');
 });
@@ -295,6 +527,9 @@ test('stop: без task останавливает все задачи акка�
   // Оба ребёнка убиты.
   assert.equal(children[0].killed, true);
   assert.equal(children[1].killed, true);
+  assert.equal(runner.list().length, 2);
+  children[0].emit('exit', 0);
+  children[1].emit('close', 0);
   assert.equal(runner.list().length, 0);
 });
 
@@ -338,6 +573,8 @@ test('stop: алиас poll останавливает запущенную за
   assert.equal(r.status, 200);
   assert.equal(r.task, 'messages');
   assert.equal(children[0].killed, true);
+  assert.equal(runner.list().length, 1);
+  children[0].emit('exit', 0);
   assert.equal(runner.list().length, 0);
 });
 
@@ -374,8 +611,11 @@ test('stop + restart: стale exit дочернего процесса не уб
   runner.start({ task: 'messages', account: 'acc1' });
   assert.equal(runner.list().length, 1);
 
-  // Останавливаем через stop — child A убит, реестр очищен.
+  // Останавливаем через stop — child A убит, но слот занят до exit.
   runner.stop({ account: 'acc1' });
+  assert.equal(runner.list().length, 1);
+  assert.equal(runner.start({ task: 'messages', account: 'acc1' }).status, 409);
+  children[0].emit('exit', 0);
   assert.equal(runner.list().length, 0);
 
   // Запускаем второй child B (pid=5001).
@@ -383,8 +623,8 @@ test('stop + restart: стale exit дочернего процесса не уб
   assert.equal(runner.list().length, 1);
   assert.equal(runner.list()[0].pid, 5001);
 
-  // Stale exit child A — не должен убрать child B из реестра.
-  children[0].emit('exit', 0);
+  // Stale close child A — не должен убрать child B из реестра.
+  children[0].emit('close', 0);
   assert.equal(runner.list().length, 1, 'child B не должен удаляться от stale exit child A');
   assert.equal(runner.list()[0].task, 'messages');
   assert.equal(runner.list()[0].pid, 5001);
@@ -450,6 +690,8 @@ test('stop: login — killит процесс, возвращает task:login',
   assert.equal(r.status, 200);
   assert.equal(r.task, 'login');
   assert.equal(children[0].killed, true);
+  assert.equal(runner.list().length, 1);
+  children[0].emit('exit', 0);
   assert.equal(runner.list().length, 0);
 });
 
@@ -507,6 +749,30 @@ test('startDaemon: повторный запуск при живом демон�
   assert.equal(spawnCalls.length, 1);
 });
 
+test('start: active/stopping global daemon блокирует direct task до exit', () => {
+  const { runner, children, spawnCalls } = makeRunner();
+  assert.equal(runner.startDaemon({ accounts: ['a'] }).ok, true);
+  assert.equal(runner.start({ task: 'messages', account: 'a' }).status, 409);
+  runner.stopDaemon();
+  assert.equal(runner.start({ task: 'messages', account: 'a' }).status, 409);
+  assert.equal(spawnCalls.length, 1);
+
+  children[0].emit('exit', 0);
+  assert.equal(runner.start({ task: 'messages', account: 'a' }).ok, true);
+});
+
+test('startDaemon: active/stopping direct task блокирует daemon до exit', () => {
+  const { runner, children, spawnCalls } = makeRunner();
+  assert.equal(runner.start({ task: 'messages', account: 'a' }).ok, true);
+  assert.equal(runner.startDaemon({ accounts: ['a'] }).status, 409);
+  runner.stop({ account: 'a' });
+  assert.equal(runner.startDaemon({ accounts: ['a'] }).status, 409);
+  assert.equal(spawnCalls.length, 1);
+
+  children[0].emit('exit', 0);
+  assert.equal(runner.startDaemon({ accounts: ['a'] }).ok, true);
+});
+
 test('startDaemon: сбой spawn → 500, слот свободен для повторного старта', () => {
   let calls = 0;
   const spawn = () => {
@@ -523,7 +789,7 @@ test('startDaemon: сбой spawn → 500, слот свободен для по
   assert.equal(r2.ok, true, 'повторный старт после сбоя проходит');
 });
 
-test('stopDaemon: killит процесс и снимает запись', () => {
+test('stopDaemon: killит процесс и держит запись до его exit', () => {
   const { runner, children } = makeRunner();
   runner.startDaemon({ accounts: ['a'] });
   const r = runner.stopDaemon();
@@ -532,6 +798,8 @@ test('stopDaemon: killит процесс и снимает запись', () =>
   assert.equal(r.task, 'daemon');
   assert.equal(children[0].killed, true);
   assert.equal(children[0].killSignal, 'SIGTERM');
+  assert.equal(runner.list().length, 1, 'до exit демон всё ещё считается активным');
+  children[0].emit('exit', 0);
   assert.equal(runner.list().length, 0);
 });
 
@@ -543,10 +811,36 @@ test('stopDaemon: демон не запущен → 404, не бросает', 
   assert.equal(r.task, 'daemon');
 });
 
+test('stopDaemon: ошибка Windows taskkill возвращает 500 и сохраняет блокирующую запись', () => {
+  const { runner } = makeRunner({
+    deps: { platform: 'win32', killProcessTree: () => false },
+  });
+  runner.startDaemon({ accounts: ['a'] });
+
+  const result = runner.stopDaemon();
+
+  assert.equal(result.ok, false);
+  assert.equal(result.status, 500);
+  assert.equal(runner.list().length, 1);
+  assert.equal(runner.beginAccountDelete('acc1').status, 409);
+});
+
 test('startDaemon: exit-событие снимает запись из реестра', () => {
   const { runner, children } = makeRunner();
   runner.startDaemon({ accounts: ['a'] });
   assert.equal(runner.list().length, 1);
   children[0].emit('exit', 0, null);
   assert.equal(runner.list().length, 0, 'после exit слот демона свободен');
+});
+
+test('beginAccountDelete: активный и stopping-демон блокируют удаление до exit', () => {
+  const { runner, children } = makeRunner();
+  runner.startDaemon({ accounts: ['a'] });
+
+  assert.equal(runner.beginAccountDelete('acc1').status, 409);
+  runner.stopDaemon();
+  assert.equal(runner.beginAccountDelete('acc1').status, 409);
+  children[0].emit('exit', 0);
+  assert.equal(runner.beginAccountDelete('acc1').ok, true);
+  runner.endAccountDelete('acc1');
 });

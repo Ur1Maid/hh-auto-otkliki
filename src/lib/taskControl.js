@@ -142,6 +142,8 @@ export function buildTaskCommand({ task, account, live = false, limit, text, are
  *   microEditMinutes?: number|string,
  *   replyAuto?: boolean,
  *   live?: boolean,
+ *   workFrom?: number,
+ *   workTo?: number,
  * }} [settings]
  * @returns {string[]}
  */
@@ -155,6 +157,8 @@ export function buildDaemonCommand(settings) {
     microEditMinutes,
     replyAuto = false,
     live = false,
+    workFrom,
+    workTo,
   } = (settings && typeof settings === 'object') ? settings : {};
 
   const argv = [];
@@ -213,6 +217,18 @@ export function buildDaemonCommand(settings) {
   if (replyAuto === true && live === true) {
     argv.push('--reply-auto');
   }
+
+  // --work-from / --work-to: только конечные числа (иначе демон применит дефолты).
+  if (Number.isFinite(workFrom)) {
+    argv.push('--work-from', String(Math.floor(workFrom)));
+  }
+  if (Number.isFinite(workTo)) {
+    argv.push('--work-to', String(Math.floor(workTo)));
+  }
+
+  // --stay-alive: панель-запускаемый демон должен оставаться живым вне рабочих часов.
+  // Добавляется ВСЕГДА (buildDaemonCommand используется только панелью, не CLI/тестами).
+  argv.push('--stay-alive');
 
   // --live: ТОЛЬКО при явном live === true (ключевой инвариант безопасности).
   if (live === true) {

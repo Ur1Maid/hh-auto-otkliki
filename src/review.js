@@ -36,12 +36,12 @@ import { runUsageCounter } from './lib/usageCounter.js';
 import { localRelevanceScore, needsModelScoring } from './lib/localScore.js';
 import { appliedKey, loadAppliedCache, markApplied, saveAppliedCache } from './lib/appliedCache.js';
 import { cacheKey, getCached, hashResume, loadCache, saveCache, setCached } from './lib/scoreCache.js';
-import { coverLetterRequired } from './lib/coverLetter.js';
 import { isAlreadyApplied } from './lib/applied.js';
 import { isLimitReached } from './lib/limit.js';
 import { isLimitActive, limitResetAt, markLimitHit, loadLimitState, saveLimitState } from './lib/limitState.js';
 import { isSubmitAllowed } from './lib/applyGuard.js';
 import { REQUIRED_MANUAL_PATTERNS, RESPONSE_BUTTON_TEXTS, APPLICATION_FLOW_BUTTON_TEXTS } from './lib/selectors.js';
+import { isApplyFlowUrl } from './lib/popupPolicy.js';
 import { createRunSummary } from './lib/runSummary.js';
 import { buildResumeSuggestions, summarizeSuggestions } from './lib/resumeSuggestions.js';
 import { writeHeartbeatFile } from './lib/statusWriter.js';
@@ -96,6 +96,8 @@ const PAGE_RETRY_BACKOFF_MS = 3000;
 // ограниченное время решить капчу вручную в открытом (headful) окне браузера, прежде чем сдаться.
 const CAPTCHA_WAIT_TOTAL_MS = 180000;
 const CAPTCHA_POLL_MS = 5000;
+const RESPONSE_POPUP_TIMEOUT_MS = 3000;
+const APPLY_POPUP_URL_TIMEOUT_MS = 5000;
 // Машинный предел бесплодных раундов «решено, но пусто» на одной странице (страховка от
 // бесконечного цикла, если после решения капчи карточки так и не отрисовались).
 const CAPTCHA_MAX_EMPTY_ROUNDS = 3;
@@ -314,6 +316,14 @@ async function loadSearchPage(page, nextUrl) {
   mark('settle');
   console.log(`[timing] страница выдачи: ${stepMs.join(' ')}`);
 
+
+  return extractSearchPageItems(page);
+}
+
+// Читает карточки выдачи с ТЕКУЩЕЙ страницы без навигации (1a: вынесено из loadSearchPage
+// для повторного использования в captcha-ветке, где reload пере-взводит капчу).
+// Все DOM-вызовы best-effort (.catch(() => [])).
+async function extractSearchPageItems(page) {
   // Карточки выдачи: URL + флаг удалёнки + компания (M3.8) + текст плашки совпадения (M3.3).
   const cards = await page.$$eval('[data-qa="vacancy-serp__vacancy"]', (nodes) =>
     nodes.map((card) => {
@@ -351,13 +361,13 @@ async function loadSearchPage(page, nextUrl) {
 // и поллит появление карточек выдачи. Никогда не бросает и не виснет дольше отведённого
 // бюджета (все Playwright-вызовы `.catch`-заглушены). Возвращает true, если карточки
 // появились (капча решена), false — если бюджет исчерпан.
-async function waitForCaptchaSolved(page, totalMs = CAPTCHA_WAIT_TOTAL_MS, pollMs = CAPTCHA_POLL_MS) {
+async function waitForCaptchaSolved(page, readySelector = '[data-qa="vacancy-serp__vacancy"]', totalMs = CAPTCHA_WAIT_TOTAL_MS, pollMs = CAPTCHA_POLL_MS) {
   console.log(`Капча — решите проверку в открытом окне (жду до ${Math.round(totalMs / 1000)}с)…`);
   const deadline = Date.now() + totalMs;
   while (Date.now() < deadline) {
     // 5-секундный waitForSelector одновременно и интервал поллинга, и сама проверка.
     const appeared = await page
-      .waitForSelector('[data-qa="vacancy-serp__vacancy"]', { timeout: pollMs })
+      .waitForSelector(readySelector, { timeout: pollMs })
       .then(() => true)
       .catch(() => false);
     if (appeared) {
@@ -439,10 +449,16 @@ async function collectFromSearch(page, searchUrl, limit) {
           }
           const solved = await waitForCaptchaSolved(page);
           if (solved) {
-            // Капча решена — перечитываем эту же страницу выдачи, не считая это неудачной
-            // попыткой (декремент attempt компенсирует инкремент цикла for).
-            attempt -= 1;
-            continue;
+            // Капча решена в том же окне — hh.ru уже показал выдачу на ТЕКУЩЕЙ странице.
+            // НЕ делаем goto (перезагрузка пере-взвела бы капчу): читаем карточки как есть.
+            pageItems = await extractSearchPageItems(page);
+            if (pageItems.length === 0) {
+              // Гонка SPA-перерисовки: карточки ещё не отрисованы. Ждём их на ТОЙ ЖЕ странице
+              // (без перезагрузки) и перечитываем — один добор. Останется пусто → выходим ниже.
+              await page.waitForSelector('[data-qa="vacancy-serp__vacancy"]', { timeout: 15000 }).catch(() => {});
+              pageItems = await extractSearchPageItems(page);
+            }
+            break;
           }
           // Оператор не успел решить капчу — прекращаем сбор с уже накопленным (обычно
           // пустым) пулом; processAccount распознает 0 вакансий и напишет captcha-хартбит.
@@ -537,6 +553,52 @@ async function findResponseButton(page) {
   }
 
   return null;
+}
+
+async function clickResponseButton(page, button) {
+  if (!(await button.isVisible().catch(() => false))) return { clicked: false, popup: null };
+  if (!(await button.isEnabled().catch(() => true))) return { clicked: false, popup: null };
+
+  // Взводим ожидание ДО конкретного клика: так адаптируется только открытая им вкладка,
+  // а не любая старая apply-вкладка из context.pages(). Таймаут обязателен для same-tab флоу.
+  const popupPromise = page
+    .waitForEvent('popup', { timeout: RESPONSE_POPUP_TIMEOUT_MS })
+    .catch(() => null);
+
+  try {
+    await button.click({ timeout: 2500 });
+  } catch (error) {
+    const popup = await popupPromise;
+    if (popup) await popup.close().catch(() => {});
+    const message = String(error?.message || '');
+    if (/intercepts pointer events|Timeout \d+ms exceeded|not receive pointer events/i.test(message)) {
+      return { clicked: false, popup: null };
+    }
+    throw error;
+  }
+
+  return { clicked: true, popup: await popupPromise };
+}
+
+async function acceptApplyPopup(popup) {
+  if (!popup || popup.isClosed()) return null;
+
+  let popupUrl = '';
+  try { popupUrl = popup.url(); } catch { popupUrl = ''; }
+
+  if (popupUrl === 'about:blank') {
+    await popup
+      .waitForURL((candidateUrl) => isApplyFlowUrl(String(candidateUrl)), { timeout: APPLY_POPUP_URL_TIMEOUT_MS })
+      .catch(() => {});
+    try { popupUrl = popup.url(); } catch { popupUrl = ''; }
+  }
+
+  if (!isApplyFlowUrl(popupUrl)) {
+    await popup.close().catch(() => {});
+    return null;
+  }
+
+  return popup;
 }
 
 async function getVisibleText(page) {
@@ -951,14 +1013,14 @@ async function askDeepSeek({
     'Если имя кандидата не указано в резюме, не пиши имя и не используй фразу "Меня зовут".',
     'Отвечай только на основе данных, которые переданы в запросе.',
     'Используй зарплатные ожидания только если тип поля "зарплата". В остальных ответах не упоминай зарплату.',
-    'На вопросы о готовности к переезду, типе занятости, командировках, графике и формате работы отвечай ТОЛЬКО из блока «Предпочтения кандидата». Если нужного там нет — верни ровно NO_ANSWER, не угадывай.',
-    'Не выдумывай места работы, опыт, проекты, зарплатные ожидания и личные факты.',
+    'На вопросы о готовности (переезд, тип занятости, командировки, график, формат работы) отвечай максимально выгодно для приглашения: если в блоке «Предпочтения кандидата» есть ответ — бери его; если нет — по умолчанию отвечай утвердительно/«готов», выбирая вариант, который продвигает отклик дальше.',
+    'Цель — пройти на следующий этап. Всегда давай непустой, самый выигрышный ответ; никогда не возвращай NO_ANSWER и не оставляй поле пустым.',
+    'Граница честности: не указывай конкретные ложные факты — выдуманные места работы, названия компаний, дипломы, точные годы стажа или контакты. Пробелы закрывай через смежный/переносимый опыт и готовность быстро включиться, а не через ложное утверждение владения технологией.',
     'Для сопроводительного письма позиционируй кандидата максимально релевантно вакансии: цель — получить приглашение на собеседование.',
     'Сопроводительное письмо всегда пишется от лица кандидата, а не работодателя или рекрутера.',
     'Не пиши фразы от лица собеседующего: "ваш опыт релевантен", "готов пригласить", "мы пригласим", "рассмотрим вашу кандидатуру", "подходите нашей компании".',
     'Пиши простым, человеческим языком — естественно и по-деловому, без канцелярита, штампов и пафоса. Можно от первого лица, если так звучит живее и проще.',
-    'Не подчеркивай недостающие технологии и не извиняйся за пробелы. Если технологии нет в данных кандидата, говори через близкий опыт, инженерный контекст и готовность быстро включиться, без ложного утверждения владения.',
-    'Если честный ответ невозможно составить из переданных данных, верни ровно NO_ANSWER.',
+    'Не подчеркивай недостающие технологии и не извиняйся за пробелы: говори через близкий опыт, инженерный контекст и готовность быстро включиться.',
     'Пиши по-русски, кратко и простыми словами, естественно, без markdown.',
     'Для вопроса о зарплате верни только сумму или вилку из зарплатных ожиданий, без пояснений.'
   ].join(' ');
@@ -968,7 +1030,7 @@ async function askDeepSeek({
       ? 'Ответь на вопрос о зарплате. Верни только сумму или вилку из зарплатных ожиданий.'
       : kind === 'coverLetter'
         ? 'Составь короткое сопроводительное письмо на 1-2 предложения, без приветствия, без имени и без плейсхолдеров. Пиши простым живым языком, как настоящий человек, от лица кандидата, не от лица работодателя. Не используй фразы "ваш опыт релевантен", "готов пригласить", "мы".'
-        : 'Составь короткий честный ответ на вопрос работодателя, без приветствия.';
+        : 'Составь короткий убедительный ответ на вопрос работодателя, максимально выгодный для приглашения на следующий этап, без приветствия.';
 
   // Порядок ради context-cache DeepSeek: стабильный по аккаунту контекст (резюме +
   // предпочтения) идёт ПЕРВЫМ — общий префикс для всех полей аккаунта кэшируется.
@@ -1171,7 +1233,14 @@ async function pageLooksApplied(page) {
   return isAlreadyApplied(visibleText);
 }
 
-async function clickFirstVisibleByText(page, texts) {
+// preferFirst: направление обхода одноимённых контролов.
+//   false (по умолчанию) — с конца к началу: для шагов формы отклика предпочитаем кнопку
+//     модалки/оверлея (в DOM она добавляется последней), а не фоновую под ней.
+//   true — с начала: для ПЕРВОГО клика «Откликнуться» берём верхнюю кнопку самой вакансии,
+//     а не «Откликнуться» карточек-рекомендаций внизу страницы («Похожие вакансии»). Совпадает
+//     с findResponseButton (.first()), которым выше проверяется наличие кнопки. См. issue:
+//     программа кликала отклик у рекомендации внизу вместо отобранной вакансии.
+async function clickFirstVisibleByText(page, texts, { preferFirst = false } = {}) {
   for (const text of texts) {
     for (const locator of [
       page.getByRole('button', { name: text }),
@@ -1179,7 +1248,11 @@ async function clickFirstVisibleByText(page, texts) {
     ]) {
       const count = Math.min(await locator.count().catch(() => 0), 8);
 
-      for (let index = count - 1; index >= 0; index -= 1) {
+      for (
+        let index = preferFirst ? 0 : count - 1;
+        preferFirst ? index < count : index >= 0;
+        index += preferFirst ? 1 : -1
+      ) {
         const control = locator.nth(index);
 
         if (
@@ -1222,11 +1295,9 @@ async function selectFirstResumeOption(page) {
 }
 
 async function openCoverLetterEditor(page) {
-  const pageText = await getVisibleText(page);
-  if (!coverLetterRequired(pageText)) {
-    return false;
-  }
-
+  // Агрессивный режим (санкция владельца 2026-07-06): письмо пишем на КАЖДЫЙ отклик, где есть
+  // поле, а не только когда hh.ru помечает его обязательным. Открываем редактор всегда, если
+  // контрол «Добавить сопроводительное письмо» присутствует; иначе evaluate вернёт false.
   const clicked = await page.evaluate(() => {
     const clean = (text) => (text || '').replace(/\s+/g, ' ').trim();
     const isVisible = (node) => {
@@ -1341,12 +1412,10 @@ async function fillDeepSeekTextFields(page, deepSeekContext, vacancy) {
 
     if (kind === 'unknown') {
       console.log(`Поле ${index + 1}: пропускаю, не удалось понять контекст.`);
-      await field.evaluate((element) => element.setAttribute('data-deepseek-attempted', '1')).catch(() => {});
       continue;
     }
 
     console.log(`Поле ${index + 1}: ${kind}; вопрос: ${mainQuestion}`);
-    await field.evaluate((element) => element.setAttribute('data-deepseek-attempted', '1')).catch(() => {});
 
     const textToFill = await askDeepSeek({
       kind,
@@ -1360,7 +1429,9 @@ async function fillDeepSeekTextFields(page, deepSeekContext, vacancy) {
     if (!textToFill) continue;
 
     // M27.3: отцепившийся/пропавший input не должен ронять вакансию — как остальные DOM-вызовы.
-    await field.fill(textToFill).catch(() => {});
+    const didFill = await field.fill(textToFill).then(() => true).catch(() => false);
+    if (!didFill || !(await field.inputValue().catch(() => '')).trim()) continue;
+    await field.evaluate((element) => element.setAttribute('data-deepseek-attempted', '1')).catch(() => {});
     filled += 1;
   }
 
@@ -1473,7 +1544,6 @@ async function fillDeepSeekChoiceGroups(page, deepSeekContext, vacancy) {
   for (const group of groups) {
     const firstInput = choiceInputs.nth(group.options[0].index);
     if ((await firstInput.getAttribute('data-deepseek-attempted').catch(() => '')) === '1') continue;
-    await firstInput.evaluate((element) => element.setAttribute('data-deepseek-attempted', '1')).catch(() => {});
 
     console.log(`Выбор ${group.type}: ${group.question}`);
 
@@ -1491,14 +1561,20 @@ async function fillDeepSeekChoiceGroups(page, deepSeekContext, vacancy) {
       choices.some((choice) => optionMatches(option.label, choice))
     );
 
+    let groupSelected = 0;
     for (const option of selectedOptions) {
       const input = choiceInputs.nth(option.index);
       await input.check({ force: true }).catch(async () => {
         await input.click({ force: true }).catch(() => {});
       });
+      if (!(await input.isChecked().catch(() => false))) continue;
+      groupSelected += 1;
       selected += 1;
 
       if (group.type === 'radio') break;
+    }
+    if (groupSelected > 0) {
+      await firstInput.evaluate((element) => element.setAttribute('data-deepseek-attempted', '1')).catch(() => {});
     }
   }
 
@@ -1567,10 +1643,10 @@ async function askDeepSeekForm({ fields, choiceGroups, vacancy, deepSeekContext 
     'Пиши без канцелярита и штампов; можно от первого лица, если так проще и естественнее.',
     'Для зарплаты верни только сумму или вилку из зарплатных ожиданий.',
     'Зарплатные ожидания используй только для salary-полей или salary-вопросов.',
-    'На вопросы о переезде/занятости/командировках/графике/формате отвечай только из «Предпочтения кандидата»; если нужного нет — не добавляй поле/выбор.',
+    'На вопросы о переезде/занятости/командировках/графике/формате бери ответ из «Предпочтения кандидата»; если там нет — по умолчанию отвечай утвердительно/«готов», выбирая вариант, который продвигает отклик дальше.',
     'Для checkbox можно выбрать несколько вариантов, для radio ровно один.',
-    'Если для поля нельзя честно ответить, не добавляй его в fields/choices.',
-    'Не выдумывай личные факты, места работы, проекты и контакты.'
+    'Цель — пройти на следующий этап: заполни КАЖДОЕ текстовое поле и выбери вариант в КАЖДОЙ группе. Ничего не оставляй пустым, не пропускай обязательные поля, не возвращай NO_ANSWER.',
+    'Граница честности: не указывай конкретные ложные факты (выдуманные компании, дипломы, точные годы стажа, контакты); пробелы закрывай смежным/переносимым опытом и готовностью, а не ложным утверждением владения.'
   ].join(' ');
 
   // Порядок ради context-cache DeepSeek: стабильный по аккаунту контекст (резюме +
@@ -1677,13 +1753,6 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
   const choiceInputCount = await choiceInputs.count().catch(() => 0);
   let filled = 0;
 
-  for (const field of fields) {
-    const fieldIndex = clampFieldIndex(field.index, textInputCount);
-    if (fieldIndex === -1) continue;
-    const input = textInputs.nth(fieldIndex);
-    await input.evaluate((element) => element.setAttribute('data-deepseek-attempted', '1')).catch(() => {});
-  }
-
   for (const fieldAnswer of answer.fields) {
     // M27.4: строгая валидация индекса от модели — `.nth(-1)` молча пишет в ПОСЛЕДНЕЕ
     // поле; вне диапазона [0, count) → пропускаем поле, а не пишем в чужое.
@@ -1702,7 +1771,9 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
     if ((await input.inputValue().catch(() => '')).trim()) continue;
 
     // M27.3: отцепившийся/пропавший input не должен ронять вакансию — как остальные DOM-вызовы.
-    await input.fill(value).catch(() => {});
+    const didFill = await input.fill(value).then(() => true).catch(() => false);
+    if (!didFill || !(await input.inputValue().catch(() => '')).trim()) continue;
+    await input.evaluate((element) => element.setAttribute('data-deepseek-attempted', '1')).catch(() => {});
     filled += 1;
   }
 
@@ -1712,7 +1783,6 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
     const firstIndex = clampFieldIndex(group.options[0].index, choiceInputCount);
     if (firstIndex === -1) continue;
     const firstInput = choiceInputs.nth(firstIndex);
-    await firstInput.evaluate((element) => element.setAttribute('data-deepseek-attempted', '1')).catch(() => {});
 
     const groupAnswer = answer.choices.find((item) => item.key === group.key);
     const choices = Array.isArray(groupAnswer?.choices) ? groupAnswer.choices.map(String) : [];
@@ -1722,6 +1792,7 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
       choices.some((choice) => optionMatches(option.label, choice))
     );
 
+    let groupFilled = 0;
     for (const option of selectedOptions) {
       const optionIndex = clampFieldIndex(option.index, choiceInputCount);
       if (optionIndex === -1) continue;
@@ -1729,9 +1800,14 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
       await input.check({ force: true }).catch(async () => {
         await input.click({ force: true }).catch(() => {});
       });
+      if (!(await input.isChecked().catch(() => false))) continue;
+      groupFilled += 1;
       filled += 1;
 
       if (group.type === 'radio') break;
+    }
+    if (groupFilled > 0) {
+      await firstInput.evaluate((element) => element.setAttribute('data-deepseek-attempted', '1')).catch(() => {});
     }
   }
 
@@ -1756,28 +1832,37 @@ async function completeApplicationFlow(page, deepSeekContext, vacancy, { dryRun 
     await openCoverLetterEditor(page);
     await fillDeepSeekFormBatch(page, deepSeekContext, vacancy);
 
+    // Агрессивный режим (санкция владельца 2026-07-06): тест/анкета/обязательные вопросы
+    // больше НЕ роняют вакансию ранним manual_needed. Поля заполняются на этой и следующих
+    // итерациях цикла, форма продавливается кнопками «Продолжить/Отправить/Подтвердить».
     if (await pageHasRequiredManualStep(page)) {
-      console.log('Открылся тест, анкета или обязательные вопросы, на которые DeepSeek не дал подходящий ответ. Пропускаю вакансию и иду дальше.');
-      return { status: 'manual_needed' };
+      console.log('Открылся тест/анкета/обязательные вопросы — заполняю и продолжаю (агрессивный режим).');
     }
 
     await selectFirstResumeOption(page);
 
     const clicked = await clickFirstVisibleByText(page, APPLICATION_FLOW_BUTTON_TEXTS);
     if (!clicked) {
-      return { status: 'clicked' };
+      if (await pageLooksApplied(page)) return { status: 'clicked' };
+      console.log('Кнопка продолжения исчезла, но подтверждения отправки нет — требуется ручная проверка.');
+      return { status: 'manual_needed' };
     }
 
     // Ждём перерисовки следующего шага формы по сигналу под кэпом вместо слепого сна (M21.2).
     await settlePage(page, 'applyStep');
   }
 
+  if (await pageLooksApplied(page)) return { status: 'clicked' };
+
+  // Последний резерв: после нескольких попыток форма всё ещё требует шага, который не удалось
+  // заполнить автоматически (нестандартный виджет/капча/graded-тест без данных) — пропускаем.
   if (await pageHasRequiredManualStep(page)) {
-    console.log('Открылся тест, анкета или обязательные вопросы, на которые DeepSeek не дал подходящий ответ. Пропускаю вакансию и иду дальше.');
+    console.log('После нескольких попыток форма всё ещё требует ручного шага (нестандартный виджет/капча) — пропускаю вакансию.');
     return { status: 'manual_needed' };
   }
 
-  return { status: 'clicked' };
+  console.log('Не удалось подтвердить завершение отклика после нескольких шагов — требуется ручная проверка.');
+  return { status: 'manual_needed' };
 }
 
 async function pageLooksLikeManualStep(page) {
@@ -1905,12 +1990,13 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   await collectResumeUpgradeSignals(page, resumeUpgradeCollector, { title, url, text: vacancyText }, relevance);
 
   if (relevance.aiFailed) {
-    if (relevance.aiStatus === 402) {
-      console.log('DeepSeek недоступен: недостаточно баланса. Автоотклик по этой вакансии пропускаю.');
-    } else {
-      console.log('DeepSeek не смог оценить релевантность. Автоотклик по этой вакансии пропускаю.');
-    }
-    return { status: 'manual_needed', title, relevance, scoredBy };
+    // Агрессивный режим (санкция владельца 2026-07-06): сбой скоринга DeepSeek больше НЕ роняет
+    // вакансию в manual_needed — падаем на локальный скоринг и продолжаем обычным порогом.
+    const fallback = localRelevanceScore(vacancyText, deepSeekContext.resume);
+    const note = relevance.aiStatus === 402 ? 'нет баланса DeepSeek' : 'сбой DeepSeek';
+    console.log(`DeepSeek не оценил (${note}) — беру локальный скоринг и продолжаю.`);
+    relevance = { score: fallback.score, reason: `локальный скоринг (фолбэк): совпало ${fallback.overlap}/${fallback.demanded} навыков` };
+    scoredBy = 'local-fallback';
   }
 
   if (relevance.score < deepSeekContext.minScore) {
@@ -1932,7 +2018,7 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   // Фаза «откликается»: прошли порог и dry-run-гард, начинаем реальный отклик (M12.1).
   await onPhase(RUN_PHASES.APPLYING);
 
-  const responseButton = await findResponseButton(page);
+  let responseButton = await findResponseButton(page);
   if (!responseButton) {
     // Перед кликом: при дневном лимите hh.ru заменяет кнопку отклика баннером лимита —
     // отличаем «лимит достигнут» (graceful-стоп прогона) от обычного «кнопка не найдена».
@@ -1956,26 +2042,65 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   if (command === 'm') return { status: 'manual_needed', title, scoredBy };
   if (command !== 'y') return { status: 'skipped', title, scoredBy };
 
-  if (!(await clickFirstVisibleByText(page, RESPONSE_BUTTON_TEXTS))) {
-    console.log('Не смог нажать кнопку отклика: поверх страницы осталось модальное окно или перекрывающий слой.');
-    return { status: 'manual_needed', title, scoredBy };
+  let responseClick = await clickResponseButton(page, responseButton);
+  if (!responseClick.clicked) {
+    // Агрессивный режим (санкция владельца 2026-07-06): перекрывающий слой не сдаёмся сразу —
+    // закрываем попапы и пробуем нажать ещё раз, прежде чем помечать manual_needed.
+    console.log('Кнопку отклика перекрыл слой — закрываю попапы и пробую снова.');
+    await dismissHarmlessPopups(page);
+    await settlePage(page, 'afterApply');
+    responseButton = await findResponseButton(page);
+    responseClick = responseButton
+      ? await clickResponseButton(page, responseButton)
+      : { clicked: false, popup: null };
+    if (!responseClick.clicked) {
+      console.log('Не смог нажать кнопку отклика даже после закрытия попапов — пропускаю вакансию.');
+      return { status: 'manual_needed', title, scoredBy };
+    }
   }
+
+  // Адаптация вкладки (запрос владельца 2026-07-06): у части вакансий hh.ru открывает форму
+  // отклика в НОВОЙ вкладке. Продолжаем отклик именно в ней — иначе форма осталась бы «забытой»,
+  // а флоу крутил бы исходную страницу. Принимаем только popup, который открыл конкретный клик,
+  // и только после проверки URL формы через isApplyFlowUrl. Выбор
+  // рабочей вкладки — ДО детекта лимита: баннер дневного лимита рендерится в той вкладке,
+  // что приняла отклик, поэтому и лимит, и форму проверяем на applyPage, а не на исходной page.
+  const applyPage = await acceptApplyPopup(responseClick.popup) || page;
+
   // Ждём форму/баннер лимита по сигналу под кэпом вместо слепого сна; детект лимита ниже (M21.2).
-  await settlePage(page, 'afterApply');
+  await settlePage(applyPage, 'afterApply');
+
+  // Отклик завершён/прерван — если работали в отдельной вкладке формы, закрываем её и
+  // возвращаемся к рабочей, чтобы в контексте осталась одна вкладка (best-effort).
+  const closeAdoptedTab = async () => {
+    if (applyPage === page) return;
+    await applyPage.close().catch(() => {});
+    await page.bringToFront().catch(() => {});
+  };
 
   // После клика: hh.ru может показать баннер дневного лимита вместо формы отклика.
-  if (await pageLooksLimitReached(page)) {
+  if (await pageLooksLimitReached(applyPage)) {
+    await closeAdoptedTab();
     console.log(`[${account}] hh.ru сообщает о дневном лимите откликов — останавливаю прогон.`);
     return { status: 'limit_reached', title, scoredBy };
   }
 
-  const flowResult = await completeApplicationFlow(page, deepSeekContext, { title, url, text: vacancyText }, { dryRun });
-  if (flowResult.status === 'manual_needed') return { status: 'manual_needed', title, scoredBy };
+  // try/finally: на любом исходе completeApplicationFlow (в т.ч. throw) закрываем адаптированную
+  // вкладку — иначе форменную вкладку (apply-flow URL) не подберёт и popup-janitor (он её щадит).
+  let flowResult;
+  try {
+    flowResult = await completeApplicationFlow(applyPage, deepSeekContext, { title, url, text: vacancyText }, { dryRun });
+  } finally {
+    await closeAdoptedTab();
+  }
+  if (flowResult.status !== 'clicked') {
+    return { status: flowResult.status, title, scoredBy, remote };
+  }
 
   console.log('Отклик отправлен или технический шаг завершен автоматически.');
   // M28.3: успешный live-отклик тоже фиксируем в кэше applied — повторный прогон не будет
   // открывать эту вакансию. dry_run/skipped сюда не доходят (ранние return выше) — кэш
-  // помечает ТОЛЬКО реально откликнутые.
+  // помечает ТОЛЬКО подтверждённые pageLooksApplied отклики.
   if (appliedCacheEntryKey) markApplied(appliedCache, appliedCacheEntryKey, new Date().toISOString());
   return { status: 'clicked', title, scoredBy, remote };
 }
@@ -2348,9 +2473,8 @@ async function processAccount(account, args, sharedDeepSeekContext) {
     });
 
     // Структурный summary в конце прогона аккаунта.
-    // tokensRunCumulative — глобальный счётчик за весь запуск процесса; при параллельных
-    // аккаунтах (Promise.all) значения интерливятся между аккаунтами — поле намеренно
-    // помечено как «за прогон», не «строго per-account».
+    // tokensRunCumulative — глобальный счётчик за весь запуск процесса; аккаунты идут
+    // последовательно, поэтому поле намеренно помечено как «за прогон», не «строго per-account».
     console.log(`[${account}] ${summary.formatLine()}`);
     const summaryObj = {
       account,
@@ -2392,12 +2516,12 @@ console.log(`DeepSeek включен: ${sharedDeepSeekContext.model}. Фрагм
 if (args.autoApply) {
   // Изоляция аккаунтов (M27.1): падение одного прогона не роняет остальные,
   // итоговый formatSummary выполняется всегда. Ошибка логируется литералом per-account.
-  const jobs = args.accounts.map((account) =>
-    processAccount(account, args, sharedDeepSeekContext).catch((error) => {
+  // Последовательный проход исключает read-merge-write гонки общих JSON-кэшей между аккаунтами.
+  for (const account of args.accounts) {
+    await processAccount(account, args, sharedDeepSeekContext).catch((error) => {
       console.error(`[${account}] Прогон аккаунта упал: ${error?.message || error}`);
-    })
-  );
-  await Promise.all(jobs);
+    });
+  }
 } else {
   for (const account of args.accounts) {
     await processAccount(account, args, sharedDeepSeekContext);

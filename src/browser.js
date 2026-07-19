@@ -1,10 +1,28 @@
 import { chromium } from 'playwright';
 import { getAccountStorageStatePath } from './config.js';
+import { isApplyFlowUrl } from './lib/popupPolicy.js';
 
 // Кэп на любую навигацию (вместо дефолтных 30с Playwright): одна медленная страница не должна
 // вешать прогон и генерить «Ошибка: таймаут». 25с — с запасом для честной загрузки, но заметно
 // быстрее сдаётся на зависшей/антибот-странице (пер-вакансийный goto к тому же обёрнут в review.js).
 export const NAV_TIMEOUT_MS = 25000;
+const APPLY_FLOW_POPUP_TIMEOUT_MS = 3000;
+
+export async function shouldKeepApplyFlowPopup(popup, timeoutMs = APPLY_FLOW_POPUP_TIMEOUT_MS) {
+  let url = '';
+  try { url = popup.url(); } catch { return false; }
+
+  if (isApplyFlowUrl(url)) return true;
+  if (url !== 'about:blank') return false;
+
+  try {
+    await popup.waitForURL((candidateUrl) => isApplyFlowUrl(String(candidateUrl)), { timeout: timeoutMs });
+  } catch {
+    return false;
+  }
+
+  try { return isApplyFlowUrl(popup.url()); } catch { return false; }
+}
 
 export async function launchBrowser({ account = 'default', storageStatePath = getAccountStorageStatePath(account), useSavedSession = true, slowMo = 80 } = {}) {
   const contextOptions = {
@@ -55,6 +73,23 @@ export async function launchBrowser({ account = 'default', storageStatePath = ge
     // медленная/антибот-страница вакансии вешала весь прогон на 30с и сыпала «Ошибка: таймаут».
     // Ставим единый вменяемый кэп на ВСЕ навигации (goto/reload/waitForNavigation) этой страницы.
     context.setDefaultNavigationTimeout(NAV_TIMEOUT_MS);
+
+    // Одна рабочая вкладка (запрос владельца 2026-07-06). hh.ru открывает часть ссылок в НОВОЙ
+    // вкладке (target="_blank": заголовки вакансий «Похожие», внешние ссылки). Без обработки такие
+    // вкладки копятся и «забываются», раздувая память демона. Закрываем посторонние всплывающие
+    // вкладки; вкладку формы отклика hh.ru оставляем — её подхватывает apply-флоу (review.js).
+    // Best-effort: не рабочую (page) не трогаем, все ошибки глушим (см. lib/popupPolicy.js).
+    context.on('page', async (popup) => {
+      if (popup === page) return;
+      try {
+        await popup.waitForLoadState('domcontentloaded').catch(() => {});
+        // hh.ru иногда открывает форму отклика как about:blank и навигирует её клиентски позже —
+        // ждём коротко именно allowlisted URL формы. Внешний URL или таймаут не сохраняют вкладку.
+        if (await shouldKeepApplyFlowPopup(popup)) return;
+        await popup.close().catch(() => {});
+      } catch { /* best-effort: лишняя вкладка — не критично для прогона */ }
+    });
+
     return { browser, context, page };
   } catch (error) {
     await browser.close().catch(() => {});

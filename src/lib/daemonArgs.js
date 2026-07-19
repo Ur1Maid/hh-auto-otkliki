@@ -36,6 +36,9 @@
  *   task: '' | 'apply' | 'messages' | 'resume',
  *   messagesPollMinutes: number,
  *   microEditMinutes: number,
+ *   workFrom: number|undefined,
+ *   workTo: number|undefined,
+ *   stayAlive: boolean,
  * }}
  * @throws {Error} если --limit задан мусором, нулём или отрицательным числом,
  *   либо если --task задан неизвестным значением.
@@ -54,6 +57,9 @@ export function parseDaemonArgs(argv) {
     replyRead: false,       // ДЕФОЛТ SAFE: отвечать только на непрочитанные; --reply-read → и на прочитанные employer-last
     messagesPollMinutes: 15,
     microEditMinutes: 30,
+    workFrom: undefined,    // рабочее окно (МСК): undefined → планировщик применяет дефолты
+    workTo: undefined,
+    stayAlive: false,       // ДЕФОЛТ false: CLI/--once выходят вне окна; панель передаёт --stay-alive
   };
 
   const safeArgv = Array.isArray(argv) ? argv : [];
@@ -132,6 +138,23 @@ export function parseDaemonArgs(argv) {
       if (Number.isFinite(n) && n > 0) {
         args.microEditMinutes = n;
       }
+
+    } else if (arg === '--work-from') {
+      const raw = safeArgv[++i];
+      const n = Math.floor(Number(raw));
+      if (Number.isFinite(n) && n >= 0 && n <= 23) {
+        args.workFrom = n;
+      }
+
+    } else if (arg === '--work-to') {
+      const raw = safeArgv[++i];
+      const n = Math.floor(Number(raw));
+      if (Number.isFinite(n) && n >= 1 && n <= 24) {
+        args.workTo = n;
+      }
+
+    } else if (arg === '--stay-alive') {
+      args.stayAlive = true;
     }
     // Неизвестные флаги игнорируются.
   }

@@ -76,9 +76,13 @@ test('normalizeDaemonSettings: интервалы >0, иначе дефолт', 
   assert.equal(normalizeDaemonSettings({ microEditMinutes: 'x' }).microEditMinutes, 30);
 });
 
-// --- replyAuto (строго true) ---
+// --- replyAuto (дефолт true; при наличии ключа — строгий boolean) ---
 
-test('normalizeDaemonSettings: replyAuto — только строгий true', () => {
+test('normalizeDaemonSettings: replyAuto — дефолт true, при наличии ключа строгий true', () => {
+  // Ключ отсутствует → дефолт true (агрессивный режим панели, санкция владельца 2026-07-06).
+  assert.equal(normalizeDaemonSettings({}).replyAuto, true);
+  assert.equal(normalizeDaemonSettings({ accounts: ['a'] }).replyAuto, true);
+  // Ключ присутствует → включает только буквальный true; мусор/строка/число → false (safety).
   assert.equal(normalizeDaemonSettings({ replyAuto: true }).replyAuto, true);
   assert.equal(normalizeDaemonSettings({ replyAuto: 'true' }).replyAuto, false);
   assert.equal(normalizeDaemonSettings({ replyAuto: 1 }).replyAuto, false);
@@ -102,6 +106,67 @@ test('normalizeDaemonSettings: мёрдж патча поверх текущих
   assert.equal(merged.limit, 10);
   assert.equal(merged.text, 'Go');
   assert.deepEqual(merged.accounts, ['a']);
+});
+
+// --- workFrom / workTo ---
+
+test('normalizeDaemonSettings: workFrom/workTo счастливый путь — сохраняются', () => {
+  const r = normalizeDaemonSettings({ workFrom: 8, workTo: 20 });
+  assert.equal(r.workFrom, 8);
+  assert.equal(r.workTo, 20);
+});
+
+test('normalizeDaemonSettings: 24/7 (workFrom=0, workTo=24) — сохраняется', () => {
+  const r = normalizeDaemonSettings({ workFrom: 0, workTo: 24 });
+  assert.equal(r.workFrom, 0);
+  assert.equal(r.workTo, 24);
+});
+
+test('normalizeDaemonSettings: workFrom вне диапазона (отрицательный) → дефолт 9', () => {
+  const r = normalizeDaemonSettings({ workFrom: -1, workTo: 18 });
+  assert.equal(r.workFrom, DEFAULT_DAEMON_SETTINGS.workFrom);
+});
+
+test('normalizeDaemonSettings: workFrom вне диапазона (>23) → дефолт 9', () => {
+  const r = normalizeDaemonSettings({ workFrom: 24, workTo: 18 });
+  assert.equal(r.workFrom, DEFAULT_DAEMON_SETTINGS.workFrom);
+});
+
+test('normalizeDaemonSettings: workTo вне диапазона (0) → дефолт 18', () => {
+  const r = normalizeDaemonSettings({ workFrom: 9, workTo: 0 });
+  assert.equal(r.workTo, DEFAULT_DAEMON_SETTINGS.workTo);
+});
+
+test('normalizeDaemonSettings: workTo вне диапазона (>24) → дефолт 18', () => {
+  const r = normalizeDaemonSettings({ workFrom: 9, workTo: 25 });
+  assert.equal(r.workTo, DEFAULT_DAEMON_SETTINGS.workTo);
+});
+
+test('normalizeDaemonSettings: нечисловой workFrom → дефолт 9', () => {
+  const r = normalizeDaemonSettings({ workFrom: 'нет', workTo: 18 });
+  assert.equal(r.workFrom, DEFAULT_DAEMON_SETTINGS.workFrom);
+});
+
+test('normalizeDaemonSettings: нечисловой workTo → дефолт 18', () => {
+  const r = normalizeDaemonSettings({ workFrom: 9, workTo: null });
+  assert.equal(r.workTo, DEFAULT_DAEMON_SETTINGS.workTo);
+});
+
+test('normalizeDaemonSettings: workTo <= workFrom → оба сбрасываются в 9/18', () => {
+  // workTo === workFrom
+  const r1 = normalizeDaemonSettings({ workFrom: 10, workTo: 10 });
+  assert.equal(r1.workFrom, DEFAULT_DAEMON_SETTINGS.workFrom, 'workFrom должен сброситься');
+  assert.equal(r1.workTo, DEFAULT_DAEMON_SETTINGS.workTo, 'workTo должен сброситься');
+
+  // workTo < workFrom
+  const r2 = normalizeDaemonSettings({ workFrom: 18, workTo: 9 });
+  assert.equal(r2.workFrom, DEFAULT_DAEMON_SETTINGS.workFrom);
+  assert.equal(r2.workTo, DEFAULT_DAEMON_SETTINGS.workTo);
+});
+
+test('normalizeDaemonSettings: дробный workFrom → floor (9.9 → 9)', () => {
+  const r = normalizeDaemonSettings({ workFrom: 9.9, workTo: 18 });
+  assert.equal(r.workFrom, 9);
 });
 
 // --- load / save round-trip ---

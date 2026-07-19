@@ -28,19 +28,34 @@ Applies to all prompt-building and model-calling code in `src/review.js`
 - **Clamp and normalize** every numeric/string field from the model (`score` → 0–100,
   truncate `reason`). Never trust model output to be in range or shape.
 
-## Honesty guardrails — DO NOT WEAKEN
-These system-prompt constraints are the ethical and functional core of the tool. Treat them as
-load-bearing; any change that relaxes them must be escalated to the user, not made silently:
-- No fabricated experience, employers, projects, names, contacts, or salary. Answer only from the
-  provided resume / salary / knowledge base.
-- Return exactly `NO_ANSWER` when an honest answer can't be built from the given data.
+## Aggressive answering mode — owner-sanctioned 2026-07-06 (DO NOT REVERT)
+The account owner explicitly authorized a **"pass-through at all costs"** posture: the tool now
+maximizes advancing to the next application stage. This SUPERSEDES the earlier "return NO_ANSWER /
+skip when no honest data" stance. The sanctioned behavior (encoded in `askDeepSeek` /
+`askDeepSeekForm` system prompts, `review.js`):
+- **Never return `NO_ANSWER`; never leave a field empty.** Always give the most favorable, non-empty
+  answer. Fill every text field and pick an option in every choice group so required-field / test /
+  анкета pages advance instead of bailing to `manual_needed`.
+- **Readiness questions** (relocation, travel, employment type, schedule, work format): take the
+  answer from `preferences.txt` when present; otherwise **default to the affirmative / "готов"**
+  option that advances the application.
+- **Cover letters on every application** where a cover-letter field exists (not only when hh.ru
+  marks it required) — see `openCoverLetterEditor` (the `coverLetterRequired` gate was removed).
+- Employer tests/анкеты are **filled best-effort and pushed through**, not skipped.
+
+## Retained honesty boundary — STILL DO NOT WEAKEN
+Aggressive ≠ fraudulent. These limits are kept; relaxing them further must be re-escalated to the user:
+- **No specific fabricated hard facts:** no invented employers/company names, degrees, exact years
+  of experience, or contacts. Close gaps via adjacent/transferable experience and willingness to
+  ramp up — never via a false claim of owning a technology. (Practical rationale: fabricated hard
+  facts get caught at interview and backfire on the owner's real name/account.)
 - Salary expectations are used **only** for salary-typed fields/questions (`isSalaryContext` /
   `detectFieldKind`), never elsewhere.
 - Cover letters: candidate voice (not employer/recruiter voice — see `looksLikeEmployerVoice`
   rejection), 1–2 sentences, no greeting, no name, no placeholders, avoid first-person "я" where
   a neutral phrasing works.
-- Post-process generated text with `cleanGeneratedAnswer` (strips quotes, `NO_ANSWER`, placeholder
-  name fragments). Keep these filters in place.
+- Post-process generated text with `cleanGeneratedAnswer` (strips quotes, leftover `NO_ANSWER`,
+  placeholder name fragments). Keep these filters in place.
 
 ## Cost & privacy
 - Knowledge base is **not** attached to cover-letter calls (token saving) — keep it that way.

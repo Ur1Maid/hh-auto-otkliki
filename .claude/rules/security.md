@@ -46,9 +46,17 @@ This tool holds live credentials and real personal data. These rules are non-neg
   `setWindowOpenHandler` blocks. The relaxed dev-CSP exists only behind `HH_UI_DEV=1`.
 - **Preload stays narrow.** `contextBridge` exposes named methods only — never raw `ipcRenderer`,
   `fs`, or Node globals. Every new `window.api` method pairs with a reviewed `ipcMain.handle`.
-- **PII must not reach the renderer.** UI metrics/live payloads carry numbers, enums/statuses, and
-  timestamps only (`sanitizeEvent` whitelist). Vacancy titles/URLs, message texts, resume fragments,
-  and the API key never cross IPC into the UI — new payload fields get the same whitelist + test.
+- **PII must not reach the renderer — except the explicit account-management channel.** UI
+  metrics/live payloads carry numbers, enums/statuses, and timestamps only (`sanitizeEvent`
+  whitelist). Vacancy titles/URLs, message texts, and the API key never cross IPC into the UI — new
+  telemetry payload fields get the same whitelist + test. **Carve-out (owner-sanctioned 2026-07-06):**
+  the account editor may move an account's own `resume`/`salary`/`preferences` across IPC in both
+  directions — `dash:add-account` (create), `dash:read-account` (prefill the edit form),
+  `dash:update-account` (save). This is a deliberate, user-invoked channel on the loopback-only panel
+  (owner's machine), NOT telemetry. Rules for it: content stays **scoped to its own account**
+  (`normalizeAccountName` → path-traversal-safe), is **never logged** (no `console.log` of file
+  bodies), and never leaks into metrics/live/`sanitizeEvent` payloads. `dash:delete-account` carries
+  only the account name (no PII).
 - **Spawn env is secret-bearing.** Children spawned from the panel inherit env that may contain
   `DEEPSEEK_API_KEY` — never log/serialize the spawn env; keep `nodeSpawnEnv()`
   (`ELECTRON_RUN_AS_NODE`) as the single spawn-env builder.

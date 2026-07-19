@@ -1,8 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { collectMetrics, collectLive, listAccounts } from '../src/lib/dashboardData.js';
-import { handleStart, handleStop, handleLoginDone, handleTasks, handleAddAccount, handleDaemonSettings, handleDaemonStart, handleDaemonStop } from '../src/lib/dashboardActions.js';
+import { defaultDeleteAccount, handleStart, handleStop, handleLoginDone, handleTasks, handleAddAccount, handleReadAccount, handleUpdateAccount, handleDeleteAccount, handleDaemonSettings, handleDaemonStart, handleDaemonStop } from '../src/lib/dashboardActions.js';
 import { DEFAULT_DAEMON_SETTINGS } from '../src/lib/daemonSettings.js';
+import { normalizeAccountName } from '../src/config.js';
+import { createTaskRunner } from '../src/lib/taskRunner.js';
 
 // --- collectMetrics (smoke: читает реальный logs/, не должен бросать) ---
 test('collectMetrics: возвращает агрегаты с нужными ключами, не бросает', async () => {
@@ -196,6 +198,280 @@ test('handleAddAccount: createAccount бросает → 500', async () => {
   const { status, body } = await handleAddAccount(createAccount, { name: 'ivan', resume: 'x' });
   assert.equal(status, 500);
   assert.equal(body.ok, false);
+});
+
+// ============================================================
+// handleReadAccount: чтение профиля для формы правки
+// ============================================================
+
+test('handleReadAccount: аккаунт есть → 200, отдаёт resume/salary/preferences', async () => {
+  const readAccount = async () => ({ resume: 'резюме', salary: 'от 200k', preferences: 'удалёнка' });
+  const { status, body } = await handleReadAccount(readAccount, { account: '  ivan  ' });
+  assert.equal(status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.account, 'ivan'); // нормализовано
+  assert.equal(body.resume, 'резюме');
+  assert.equal(body.salary, 'от 200k');
+  assert.equal(body.preferences, 'удалёнка');
+});
+
+test('handleReadAccount: пустое имя → 400, readAccount не вызван', async () => {
+  const calls = [];
+  const readAccount = async (n) => { calls.push(n); return null; };
+  const { status, body } = await handleReadAccount(readAccount, { account: '   ' });
+  assert.equal(status, 400);
+  assert.equal(body.ok, false);
+  assert.equal(calls.length, 0);
+});
+
+test('handleReadAccount: аккаунта нет (readAccount → null) → 404', async () => {
+  const readAccount = async () => null;
+  const { status, body } = await handleReadAccount(readAccount, { account: 'ivan' });
+  assert.equal(status, 404);
+  assert.equal(body.ok, false);
+});
+
+test('handleReadAccount: readAccount бросает → 500', async () => {
+  const readAccount = async () => { throw new Error('io'); };
+  const { status, body } = await handleReadAccount(readAccount, { account: 'ivan' });
+  assert.equal(status, 500);
+  assert.equal(body.ok, false);
+});
+
+// ============================================================
+// handleUpdateAccount: правка существующего аккаунта
+// ============================================================
+
+test('handleUpdateAccount: имя+резюме → 200, updateAccount вызван с trim/контентом', async () => {
+  const calls = [];
+  const updateAccount = async (name, content) => { calls.push([name, content]); return 'ivan'; };
+  const { status, body } = await handleUpdateAccount(updateAccount, {
+    account: '  ivan  ', resume: '  новое  ', salary: 'от 300k', preferences: 'офис',
+  });
+  assert.equal(status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.account, 'ivan');
+  assert.equal(calls[0][1].resume, 'новое'); // резюме обрезано
+  assert.equal(calls[0][1].salary, 'от 300k');
+  assert.equal(calls[0][1].preferences, 'офис');
+});
+
+test('handleUpdateAccount: пустое резюме → 400, updateAccount не вызван', async () => {
+  const calls = [];
+  const updateAccount = async (n) => { calls.push(n); return n; };
+  const { status, body } = await handleUpdateAccount(updateAccount, { account: 'ivan', resume: '   ' });
+  assert.equal(status, 400);
+  assert.equal(body.ok, false);
+  assert.equal(calls.length, 0);
+});
+
+test('handleUpdateAccount: аккаунта нет (updateAccount → null) → 404', async () => {
+  const updateAccount = async () => null;
+  const { status, body } = await handleUpdateAccount(updateAccount, { account: 'ivan', resume: 'x' });
+  assert.equal(status, 404);
+  assert.equal(body.ok, false);
+});
+
+test('handleUpdateAccount: updateAccount бросает → 500', async () => {
+  const updateAccount = async () => { throw new Error('io'); };
+  const { status, body } = await handleUpdateAccount(updateAccount, { account: 'ivan', resume: 'x' });
+  assert.equal(status, 500);
+  assert.equal(body.ok, false);
+});
+
+// ============================================================
+// handleDeleteAccount: удаление аккаунта
+// ============================================================
+
+const idleRunner = {
+  beginAccountDelete: () => ({ ok: true, status: 200 }),
+  endAccountDelete: () => {},
+};
+
+test('defaultDeleteAccount: сначала удаляет session, затем профиль', async () => {
+  const removed = [];
+  const result = await defaultDeleteAccount('ivan', {
+    exists: () => true,
+    remove: async (filePath, options) => { removed.push({ filePath, options }); },
+  });
+
+  assert.equal(result, 'ivan');
+  assert.match(removed[0].filePath, /\.hh-session[\\/]accounts[\\/]ivan$/);
+  assert.match(removed[1].filePath, /config[\\/]accounts[\\/]ivan$/);
+  assert.deepEqual(removed.map(({ options }) => options), [
+    { recursive: true, force: true },
+    { recursive: true, force: true },
+  ]);
+});
+
+test('defaultDeleteAccount: DEFAULT запрещён defense-in-depth без файловых операций', async () => {
+  let touched = false;
+  const result = await defaultDeleteAccount('DEFAULT', {
+    exists: () => { touched = true; return true; },
+    remove: async () => { touched = true; },
+  });
+
+  assert.equal(result, null);
+  assert.equal(touched, false);
+});
+
+test('defaultDeleteAccount: ошибка удаления session даёт 500 и не трогает профиль', async () => {
+  const removed = [];
+  const deleteAccount = (account) => defaultDeleteAccount(account, {
+    exists: () => true,
+    remove: async (filePath) => {
+      removed.push(filePath);
+      const error = new Error('session EPERM');
+      error.code = 'EPERM';
+      throw error;
+    },
+  });
+
+  const result = await handleDeleteAccount(deleteAccount, idleRunner, { account: 'ivan' });
+
+  assert.equal(result.status, 500);
+  assert.equal(removed.length, 1);
+  assert.match(removed[0], /\.hh-session[\\/]accounts[\\/]ivan$/);
+});
+
+test('handleDeleteAccount: аккаунт есть → 200, deleteAccount вызван', async () => {
+  const calls = [];
+  const deleteAccount = async (n) => { calls.push(n); return 'ivan'; };
+  const { status, body } = await handleDeleteAccount(deleteAccount, idleRunner, { account: '  ivan  ' });
+  assert.equal(status, 200);
+  assert.equal(body.ok, true);
+  assert.equal(body.account, 'ivan');
+  assert.equal(calls[0], 'ivan'); // имя обрезано хендлером; нормализация — внутри deleteAccount
+});
+
+test('handleDeleteAccount: активная задача аккаунта → 409, deleteAccount не вызван', async () => {
+  const calls = [];
+  const deleteAccount = async (n) => { calls.push(n); return n; };
+  const runner = {
+    beginAccountDelete: () => ({ ok: false, status: 409, reason: 'account' }),
+    endAccountDelete: () => {},
+  };
+  const { status, body } = await handleDeleteAccount(deleteAccount, runner, { account: 'ivan' });
+  assert.equal(status, 409);
+  assert.equal(body.ok, false);
+  assert.match(body.error, /остановите задачи аккаунта/);
+  assert.equal(calls.length, 0);
+});
+
+test('handleDeleteAccount: активный глобальный daemon → 409, deleteAccount не вызван', async () => {
+  const calls = [];
+  const deleteAccount = async (n) => { calls.push(n); return n; };
+  const runner = {
+    beginAccountDelete: () => ({ ok: false, status: 409, reason: 'daemon' }),
+    endAccountDelete: () => {},
+  };
+  const { status, body } = await handleDeleteAccount(deleteAccount, runner, { account: 'ivan' });
+  assert.equal(status, 409);
+  assert.equal(body.ok, false);
+  assert.match(body.error, /остановите демон расписания/);
+  assert.equal(calls.length, 0);
+});
+
+test('handleDeleteAccount: пустое имя → 400, deleteAccount не вызван', async () => {
+  const calls = [];
+  const deleteAccount = async (n) => { calls.push(n); return n; };
+  const { status, body } = await handleDeleteAccount(deleteAccount, idleRunner, { account: '   ' });
+  assert.equal(status, 400);
+  assert.equal(body.ok, false);
+  assert.equal(calls.length, 0);
+});
+
+test('handleDeleteAccount: default запрещён → 400, deleteAccount не вызван', async () => {
+  const calls = [];
+  const deleteAccount = async (n) => { calls.push(n); return n; };
+  const { status, body } = await handleDeleteAccount(deleteAccount, idleRunner, { account: 'default' });
+  assert.equal(status, 400);
+  assert.equal(body.ok, false);
+  assert.equal(calls.length, 0);
+});
+
+test('handleDeleteAccount: регистр DEFAULT не обходит запрет удаления', async () => {
+  const calls = [];
+  const deleteAccount = async (n) => { calls.push(n); return n; };
+  const { status, body } = await handleDeleteAccount(deleteAccount, idleRunner, { account: 'Default' });
+  assert.equal(status, 400);
+  assert.equal(body.ok, false);
+  assert.equal(calls.length, 0);
+});
+
+test('handleDeleteAccount: аккаунта нет (deleteAccount → null) → 404', async () => {
+  const deleteAccount = async () => null;
+  const { status, body } = await handleDeleteAccount(deleteAccount, idleRunner, { account: 'ivan' });
+  assert.equal(status, 404);
+  assert.equal(body.ok, false);
+});
+
+test('handleDeleteAccount: deleteAccount бросает → 500', async () => {
+  const deleteAccount = async () => { throw new Error('rm failed'); };
+  const { status, body } = await handleDeleteAccount(deleteAccount, idleRunner, { account: 'ivan' });
+  assert.equal(status, 500);
+  assert.equal(body.ok, false);
+});
+
+test('handleDeleteAccount: reservation блокирует конкурентный start/startDaemon до завершения удаления', async () => {
+  let finishDelete;
+  const pendingDelete = new Promise((resolve) => { finishDelete = resolve; });
+  const child = { pid: 7001, on() { return this; }, kill() { return true; } };
+  const runner = createTaskRunner({
+    spawn: () => child,
+    execPath: 'node-stub',
+    daemonPath: '/repo/src/daemon.js',
+    now: () => 1000,
+  });
+
+  const deletion = handleDeleteAccount(async () => {
+    await pendingDelete;
+    return 'ivan';
+  }, runner, { account: 'ivan' });
+
+  assert.equal(runner.start({ task: 'messages', account: 'ivan' }).status, 409);
+  assert.equal(runner.startDaemon({ accounts: ['ivan'] }).status, 409);
+
+  finishDelete();
+  const result = await deletion;
+  assert.equal(result.status, 200);
+  assert.equal(runner.start({ task: 'messages', account: 'ivan' }).ok, true,
+    'после удаления reservation должен освободиться');
+});
+
+test('handleDeleteAccount: ошибка удаления освобождает reservation', async () => {
+  const child = { pid: 7002, on() { return this; }, kill() { return true; } };
+  const runner = createTaskRunner({
+    spawn: () => child,
+    execPath: 'node-stub',
+    daemonPath: '/repo/src/daemon.js',
+    now: () => 1000,
+  });
+
+  const result = await handleDeleteAccount(async () => {
+    throw new Error('rm failed');
+  }, runner, { account: 'ivan' });
+
+  assert.equal(result.status, 500);
+  assert.equal(runner.start({ task: 'messages', account: 'ivan' }).ok, true);
+});
+
+// path-traversal: имя из одних точек не должно указывать ВЫШЕ каталога accounts.
+test('normalizeAccountName: точки-only (.., ., ...) → default (не traversal)', () => {
+  assert.equal(normalizeAccountName('..'), 'default');
+  assert.equal(normalizeAccountName('.'), 'default');
+  assert.equal(normalizeAccountName('...'), 'default');
+  assert.equal(normalizeAccountName('../../etc'), '..-..-etc'); // слеши → дефисы, сегмент литеральный
+  assert.equal(normalizeAccountName('.env'), '.env'); // имя с буквой не traversal — не трогаем
+});
+
+test('handleDeleteAccount: account=".." → 400 (схлопнулось в default, снос отклонён)', async () => {
+  const calls = [];
+  const deleteAccount = async (n) => { calls.push(n); return n; };
+  const { status, body } = await handleDeleteAccount(deleteAccount, idleRunner, { account: '..' });
+  assert.equal(status, 400);
+  assert.equal(body.ok, false);
+  assert.equal(calls.length, 0); // до файловой операции не дошли
 });
 
 // --- Демон расписания (M37.2): handleDaemonSettings / Start / Stop ---

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   MESSAGES_POLL_MINUTES,
   MICRO_EDIT_MINUTES,
+  OUTSIDE_HOURS_RECHECK_MINUTES,
   ACTIONS,
   decideNextAction,
 } from '../src/lib/daemonPlan.js';
@@ -30,6 +31,10 @@ test('MICRO_EDIT_MINUTES: равна 30', () => {
   assert.equal(MICRO_EDIT_MINUTES, 30);
 });
 
+test('OUTSIDE_HOURS_RECHECK_MINUTES: равна 15', () => {
+  assert.equal(OUTSIDE_HOURS_RECHECK_MINUTES, 15);
+});
+
 test('ACTIONS: заморожен и содержит все ожидаемые ключи', () => {
   assert.equal(ACTIONS.STOP, 'stop');
   assert.equal(ACTIONS.APPLY_RUN, 'apply_run');
@@ -45,6 +50,7 @@ test('STOP: вне рабочих часов → action=stop (даже если 
   const result = decideNextAction({ now: OUTSIDE, state: {}, config: {} });
   assert.equal(result.action, ACTIONS.STOP);
   assert.equal(result.reason, 'outside_working_hours');
+  assert.equal(result.nextCheckInMinutes, OUTSIDE_HOURS_RECHECK_MINUTES);
 });
 
 test('STOP: вне рабочих часов при startupDone:false → всё равно STOP', () => {
@@ -173,7 +179,39 @@ test('за 1 мин до каденции (14 мин) → не POLL_MESSAGES, и
   assert.equal(result.action, ACTIONS.IDLE);
 });
 
-// --- КАСТОМНЫЙ CONFIG ---
+// --- КАСТОМНЫЙ CONFIG — рабочее окно ---
+
+test('кастомный workFrom/workTo: 24/7 (0/24) → обычно-вне-часов OUTSIDE возвращает не STOP', () => {
+  // OUTSIDE = 23:00 МСК — вне дефолтного [9,18), но внутри [0,24)
+  const result = decideNextAction({
+    now: OUTSIDE,
+    state: { startupDone: true, lastMessagesPollAt: null, lastMicroEditAt: null },
+    config: { workFrom: 0, workTo: 24 },
+  });
+  assert.notEqual(result.action, ACTIONS.STOP, '24/7 не должен давать STOP в 23:00 МСК');
+});
+
+test('кастомный workFrom/workTo: сдвинутое окно (0/24) → INSIDE тоже не STOP', () => {
+  const result = decideNextAction({
+    now: INSIDE,
+    state: {},
+    config: { workFrom: 0, workTo: 24 },
+  });
+  assert.notEqual(result.action, ACTIONS.STOP);
+});
+
+test('кастомный workFrom/workTo: узкое окно — OUTSIDE → STOP c nextCheckInMinutes=15', () => {
+  // workFrom=10, workTo=11: OUTSIDE (23:00 МСК) вне окна → STOP
+  const result = decideNextAction({
+    now: OUTSIDE,
+    state: {},
+    config: { workFrom: 10, workTo: 11 },
+  });
+  assert.equal(result.action, ACTIONS.STOP);
+  assert.equal(result.nextCheckInMinutes, OUTSIDE_HOURS_RECHECK_MINUTES);
+});
+
+// --- КАСТОМНЫЙ CONFIG —
 
 test('кастомный config (messagesPollMinutes:10) уважается', () => {
   const state = {
@@ -286,7 +324,7 @@ test('аргументы не переданы вовсе (default={}) → throw
 
 // --- СТРУКТУРА ВОЗВРАЩАЕМОГО ОБЪЕКТА ---
 
-test('результат IDLE содержит nextCheckInMinutes, остальные не содержат', () => {
+test('результат IDLE и STOP содержат nextCheckInMinutes; APPLY_RUN не содержит', () => {
   const idleState = {
     startupDone: true,
     lastMessagesPollAt: minsBefore(INSIDE, 5),
@@ -295,8 +333,10 @@ test('результат IDLE содержит nextCheckInMinutes, осталь�
   const idle = decideNextAction({ now: INSIDE, state: idleState });
   assert.ok('nextCheckInMinutes' in idle, 'IDLE должен содержать nextCheckInMinutes');
 
+  // STOP теперь содержит nextCheckInMinutes (OUTSIDE_HOURS_RECHECK_MINUTES) для stay-alive.
   const stop = decideNextAction({ now: OUTSIDE });
-  assert.ok(!('nextCheckInMinutes' in stop), 'STOP не должен содержать nextCheckInMinutes');
+  assert.ok('nextCheckInMinutes' in stop, 'STOP должен содержать nextCheckInMinutes');
+  assert.equal(stop.nextCheckInMinutes, OUTSIDE_HOURS_RECHECK_MINUTES);
 
   const applyRun = decideNextAction({ now: INSIDE, state: {} });
   assert.ok(!('nextCheckInMinutes' in applyRun), 'APPLY_RUN не должен содержать nextCheckInMinutes');
