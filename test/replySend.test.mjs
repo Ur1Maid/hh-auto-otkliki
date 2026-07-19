@@ -30,6 +30,17 @@ function makeMockFrame({ editable = true, enabled = true, clickThrows = false } 
 
   function makeLocator(selector) {
     return {
+      // Поддержка цепочки root.locator(composer): sendReply скоупит composer
+      // внутри корня лэйаута чата, поэтому вложенный .locator должен работать
+      // и фиксировать вложенные селекторы в том же calls.locatorArgs.
+      locator(childSelector) {
+        calls.locatorArgs.push(childSelector);
+        return makeLocator(childSelector);
+      },
+      // sendReply вызывает .first() на корне лэйаута — возвращаем тот же локатор.
+      first() {
+        return this;
+      },
       isEditable() {
         calls.isEditable += 1;
         return Promise.resolve(editable);
@@ -318,6 +329,19 @@ test('sendReply кастомные selectors уважаются: frame.locator �
     calls.locatorArgs.includes('[data-qa="custom-send"]'),
     'locator должен быть вызван с кастомным селектором кнопки',
   );
+});
+
+test('sendReply скоупит composer под корнем лэйаута чата (chatik-layout)', async () => {
+  const { frame, calls } = makeMockFrame();
+  await sendReply(frame, 'Привет', { confirmed: true });
+  // Корень лэйаута должен запрашиваться ДО composer-селекторов — composer
+  // ищется внутри него, а не по всему DOM страницы (inline-рендер chatik).
+  const layoutIdx = calls.locatorArgs.findIndex((s) => s.includes('chatik-layout'));
+  const textareaIdx = calls.locatorArgs.findIndex((s) => s.includes('chatik-new-message-text'));
+  const buttonIdx = calls.locatorArgs.findIndex((s) => s.includes('chatik-do-send-message'));
+  assert.ok(layoutIdx !== -1, 'корень chatik-layout должен запрашиваться');
+  assert.ok(layoutIdx < textareaIdx, 'лэйаут запрашивается до textarea (скоуп)');
+  assert.ok(layoutIdx < buttonIdx, 'лэйаут запрашивается до кнопки (скоуп)');
 });
 
 test('sendReply без opts.selectors: используются CHAT_SELECTORS.composer', async () => {

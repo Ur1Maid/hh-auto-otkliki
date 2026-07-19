@@ -113,8 +113,17 @@ export async function sendReply(frame, text, opts = {}) {
   try {
     const sel = opts.selectors ?? CHAT_SELECTORS.composer;
 
+    // Скоупим composer ВНУТРИ корня лэйаута чата. С inline-рендером chatik
+    // (commit 7b4b0c0) frame — это вся страница hh.ru, поэтому без скоупа composer-
+    // селекторы искали бы по всему DOM и могли бы совпасть с чужим composer
+    // (напр. виджет саппорт-чата). Корень тот же для обоих путей: inline-страница
+    // (layout в DOM страницы) и legacy-iframe (layout — корень фрейма chatik).
+    // `.first()` — как в getChatFrame: если бы лэйаут вдруг отрендерился в двух
+    // экземплярах, без него strict-mode бросил бы (поймали бы как send_failed).
+    const root = frame.locator(CHAT_SELECTORS.threadList.layout).first();
+
     // Проверяем доступность textarea.
-    const textarea = frame.locator(sel.newMessageText);
+    const textarea = root.locator(sel.newMessageText);
     const editable = await textarea.isEditable().catch(() => false);
     if (!editable) {
       return { sent: false, reason: 'composer_not_editable' };
@@ -123,7 +132,7 @@ export async function sendReply(frame, text, opts = {}) {
     await textarea.fill(text);
 
     // Проверяем доступность кнопки «Отправить».
-    const button = frame.locator(sel.sendButton);
+    const button = root.locator(sel.sendButton);
     const enabled = await button.isEnabled().catch(() => true);
     if (!enabled) {
       return { sent: false, reason: 'send_button_disabled' };
