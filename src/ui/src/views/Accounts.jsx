@@ -2,7 +2,7 @@
 // сессии, KPI, запущенные задачи, быстрые Старт/Стоп/Войти.
 
 import { useState, useEffect } from 'preact/hooks';
-import { accounts, live, metrics, tasks } from '../state/data.js';
+import { accounts, live, metrics, tasks, hideAccount } from '../state/data.js';
 import { start, stop, loginDone, readAccount, updateAccount, deleteAccount, accountSearch } from '../api.js';
 import { pushToast } from '../state/toasts.js';
 import { Card, StatusDot, Badge, EmptyState, Skeleton, Button, TextField, NumberField, TextArea, Modal } from '../components/primitives.jsx';
@@ -185,7 +185,7 @@ function AccountCard({ name, entry, accountTasks, stats }) {
     }
   }
 
-  // Удалить аккаунт (после подтверждения). Список обновится опросом accounts (1с) — карточка уйдёт.
+  // Удалить аккаунт (после подтверждения) и сразу убрать его из текущих снимков.
   async function confirmDelete() {
     setBusy(true);
     try {
@@ -193,6 +193,7 @@ function AccountCard({ name, entry, accountTasks, stats }) {
       if (!json || json.ok === false) {
         pushToast('Не удалось удалить: ' + ((json && json.error) || ''), 'error');
       } else {
+        hideAccount(name);
         pushToast('Аккаунт удалён: ' + name, 'success');
         setDelOpen(false);
       }

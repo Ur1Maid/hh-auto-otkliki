@@ -8,13 +8,14 @@ import { signal } from '@preact/signals';
 
 /** Разделы панели в порядке сайдбара: id = сегмент хеша, title — подпись раздела. */
 export const ROUTES = [
-  { id: 'dashboard', title: 'Обзор' },
-  { id: 'accounts', title: 'Аккаунты' },
-  { id: 'tasks', title: 'Управление' },
-  { id: 'live', title: 'Сейчас' },
-  { id: 'history', title: 'История' },
-  { id: 'settings', title: 'Настройки' },
-  { id: 'onboarding', title: 'Вход' },
+  { id: 'dashboard', title: 'Главная', description: 'Ключевые показатели и состояние системы', group: 'Работа' },
+  { id: 'accounts', title: 'Профили', description: 'Профили кандидатов и доступ к hh.ru', group: 'Работа' },
+  { id: 'assist', title: 'Помощник', description: 'Оценка вакансий LinkedIn и GetMatch с ручной отправкой отклика', group: 'Работа' },
+  { id: 'tasks', title: 'Автоматизация', description: 'Запуск задач и управление расписанием', group: 'Работа' },
+  { id: 'live', title: 'Активность', description: 'Текущие процессы и их прогресс', group: 'Работа' },
+  { id: 'history', title: 'Статистика', description: 'Динамика откликов и результатов', group: 'Аналитика' },
+  { id: 'settings', title: 'Настройки', description: 'Интерфейс и управление процессами', group: 'Система' },
+  { id: 'onboarding', title: 'Добавить профиль', description: 'Создание нового профиля кандидата', group: 'Система' },
 ];
 
 const DEFAULT_ROUTE = 'dashboard';
@@ -29,7 +30,7 @@ export const route = signal(parseHash(location.hash));
 
 let initialized = false;
 
-/** Подписка на hashchange + шорткаты Alt+1..7 (идемпотентно, как initTheme/startDataLayer). */
+/** Подписка на hashchange + шорткаты Alt+1..8 (идемпотентно, как initTheme/startDataLayer). */
 export function initRouter() {
   if (initialized) return;
   initialized = true;

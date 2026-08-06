@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { resolveStateRoot, getMessagesLogPath } from '../src/config.js';
+import { resolveStateRoot, getMessagesLogPath, normalizeAccountName } from '../src/config.js';
 
 // resolveStateRoot: HH_STATE_DIR (упаковка) переопределяет корень; иначе — fallback (rootDir).
 // Never-throw на мусоре — конвенция хелперов репо (scoreCache.js:32).
@@ -23,6 +23,18 @@ test('resolveStateRoot: не-строка (undefined/null/число) → fallba
   assert.equal(resolveStateRoot(undefined, '/root'), '/root');
   assert.equal(resolveStateRoot(null, '/root'), '/root');
   assert.equal(resolveStateRoot(42, '/root'), '/root');
+});
+
+test('normalizeAccountName: Windows trailing dots/spaces канонизируются до guard/path', () => {
+  assert.equal(normalizeAccountName('alice.'), 'alice');
+  assert.equal(normalizeAccountName('alice...   '), 'alice');
+  assert.equal(normalizeAccountName('default.'), 'default');
+  assert.equal(normalizeAccountName('DEFAULT...'), 'DEFAULT');
+});
+
+test('normalizeAccountName: незавершающие точки сохраняются', () => {
+  assert.equal(normalizeAccountName('.env'), '.env');
+  assert.equal(normalizeAccountName('a.b'), 'a.b');
 });
 
 // getMessagesLogPath: default → общий файл; именованный аккаунт → messages-<account>.jsonl.

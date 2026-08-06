@@ -53,17 +53,41 @@ function antiBotText(pageTextOrSignals) {
   return '';
 }
 
+function antiBotUrl(pageTextOrSignals) {
+  if (!pageTextOrSignals || typeof pageTextOrSignals !== 'object') return '';
+  return typeof pageTextOrSignals.url === 'string' ? pageTextOrSignals.url : '';
+}
+
+function isAntiBotUrl(value) {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    const hostname = url.hostname.toLowerCase();
+    return (
+      url.protocol === 'https:' &&
+      !url.username &&
+      !url.password &&
+      !url.port &&
+      (hostname === 'hh.ru' || hostname.endsWith('.hh.ru')) &&
+      /^\/account\/captcha\/?$/.test(url.pathname)
+    );
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Определяет, показывает ли страница антибот/капчу.
  *
  * Принимает либо текст страницы (строка), либо объект-сигнал:
  *   - `{ text }`        — текст матчится против ANTIBOT_PATTERNS;
+ *   - `{ url }`         — URL матчит CAPTCHA-путь только на hh.ru или его поддомене;
  *   - `{ captcha: true }`/`{ antiBot: true }` — явный булев флаг (напр. по селектору капчи)
  *     считается срабатыванием независимо от текста.
  *
  * Никогда не бросает: мусор/не-строка/null → false.
  *
- * @param {string|{text?: string, captcha?: boolean, antiBot?: boolean}} pageTextOrSignals
+ * @param {string|{text?: string, url?: string, captcha?: boolean, antiBot?: boolean}} pageTextOrSignals
  * @returns {boolean}
  */
 export function detectAntiBot(pageTextOrSignals) {
@@ -72,9 +96,23 @@ export function detectAntiBot(pageTextOrSignals) {
       return true;
     }
   }
+  if (isAntiBotUrl(antiBotUrl(pageTextOrSignals))) return true;
   const text = antiBotText(pageTextOrSignals);
   if (!text) return false;
   return ANTIBOT_PATTERNS.some((re) => re.test(text));
+}
+
+/**
+ * Строгий детектор для control-flow живой страницы: только trusted CAPTCHA URL.
+ * Heading/body намеренно игнорируются: их содержимое контролирует страница вакансии,
+ * поэтому текст про CAPTCHA не должен останавливать прогон.
+ *
+ * @param {{url?: string, heading?: string}} signals
+ * @returns {boolean}
+ */
+export function detectPageAntiBot(signals) {
+  const value = signals && typeof signals === 'object' ? signals : {};
+  return isAntiBotUrl(antiBotUrl(value));
 }
 
 /**

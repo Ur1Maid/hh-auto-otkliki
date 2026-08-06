@@ -9,20 +9,12 @@
 
 /* Карточки */
 
-/* TURA: карточка «парит» — форму задаёт тень, не рамка; hover — только тень.
-   Без transform-подъёма: анимация transform выносит карточку на композитный слой,
-   где Chromium отключает ClearType → текст «лесенит» (жалоба оператора, M35). */
 .cui-card {
   background: var(--bg-surface);
-  border: 1px solid transparent;
+  border: 1px solid var(--border);
   border-radius: var(--r-md);
-  padding: var(--sp-4);
-  box-shadow: var(--shadow-2);
-  transition: box-shadow var(--dur) var(--ease);
-}
-
-.cui-card:hover {
-  box-shadow: var(--shadow-3);
+  padding: var(--sp-5);
+  box-shadow: var(--shadow-1);
 }
 
 .cui-card__header {
@@ -33,13 +25,10 @@
   margin-bottom: var(--sp-3);
 }
 
-/* TURA: заголовок карточки — мелкий uppercase-лейбл с широкой разрядкой */
 .cui-card__title {
-  font-size: var(--fs-xs);
+  font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
-  color: var(--fg-subtle);
-  text-transform: uppercase;
-  letter-spacing: var(--ls-wider);
+  color: var(--fg-muted);
 }
 
 /* ChartCard = обычная .cui-card + этот холст */
@@ -56,12 +45,9 @@
   line-height: var(--lh-tight);
 }
 
-/* TURA: пара «крупное значение ← мелкий uppercase-лейбл» */
 .cui-stat__label {
-  font-size: var(--fs-xs);
-  color: var(--fg-subtle);
-  text-transform: uppercase;
-  letter-spacing: var(--ls-wider);
+  font-size: var(--fs-sm);
+  color: var(--fg-muted);
   margin-top: var(--sp-1);
 }
 
@@ -73,7 +59,6 @@
 
 /* Кнопки */
 
-/* TURA: кнопка — плита с uppercase-текстом и разрядкой; primary несёт тень */
 .cui-btn {
   display: inline-flex;
   align-items: center;
@@ -85,8 +70,6 @@
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
   font-family: var(--font-sans);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
   cursor: pointer;
   white-space: nowrap;
   transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
@@ -97,12 +80,10 @@
 .cui-btn--primary {
   background: var(--accent);
   color: var(--accent-fg);
-  box-shadow: var(--shadow-2);
 }
 
 .cui-btn--primary:hover:not(:disabled) {
   background: var(--accent-hover);
-  box-shadow: var(--shadow-3);
 }
 
 .cui-btn--ghost {
@@ -151,8 +132,6 @@
   padding: 2px var(--sp-3);
   font-size: var(--fs-xs);
   font-weight: var(--fw-medium);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   border: 1px solid var(--neutral);
   background: var(--neutral-soft);
   color: var(--neutral);
@@ -263,8 +242,6 @@
   text-align: left;
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   color: var(--fg-subtle);
   padding: var(--sp-2) var(--sp-3);
   border-bottom: 1px solid var(--border-strong);
@@ -395,8 +372,6 @@
   color: var(--fg-muted);
   font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
   cursor: pointer;
   transition: color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
 }
@@ -465,24 +440,19 @@
   gap: var(--sp-1);
 }
 
-/* TURA: лейбл поля — мелкий uppercase с разрядкой */
 .cui-field__label {
   font-size: var(--fs-xs);
   font-weight: var(--fw-semibold);
   color: var(--fg-subtle);
-  text-transform: uppercase;
-  letter-spacing: var(--ls-wider);
 }
 
-/* TURA: поле ввода — только нижняя линия, без заливки и рамки */
 .cui-input,
 .cui-select {
-  background: transparent;
+  background: var(--bg-elevated);
   color: var(--fg);
-  border: none;
-  border-bottom: 1px solid var(--border-strong);
-  border-radius: 0;
-  padding: var(--sp-2) var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: var(--sp-2) var(--sp-3);
   font-size: var(--fs-base);
   font-family: var(--font-sans);
   transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
@@ -493,8 +463,8 @@
 .cui-input:focus,
 .cui-select:focus {
   outline: none;
-  border-bottom-color: var(--accent);
-  box-shadow: 0 1px 0 0 var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .cui-input::placeholder {
@@ -521,11 +491,10 @@
   color: var(--danger);
 }
 
-/* фокус у поля с ошибкой — красная нижняя линия, в тон стилю underline-инпутов */
 .cui-field--error .cui-input:focus,
 .cui-field--error .cui-select:focus {
-  border-bottom-color: var(--danger);
-  box-shadow: 0 1px 0 0 var(--danger);
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px var(--danger-soft);
 }
 
 /* Пустое состояние */

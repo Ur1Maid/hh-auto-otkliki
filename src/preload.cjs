@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('api', {
   readAccount: (payload) => ipcRenderer.invoke('dash:read-account', payload),
   updateAccount: (payload) => ipcRenderer.invoke('dash:update-account', payload),
   deleteAccount: (payload) => ipcRenderer.invoke('dash:delete-account', payload),
+  assist: (payload) => ipcRenderer.invoke('dash:assist', payload),
   // Демон расписания (M37.2): чтение/запись настроек + старт/стоп долгоживущего процесса.
   daemonSettings: (payload) => ipcRenderer.invoke('dash:daemon-settings', payload),
   daemonStart: (payload) => ipcRenderer.invoke('dash:daemon-start', payload),

@@ -63,6 +63,13 @@ vanilla panel (`src/ui/index.html` + `src/ui/app.js`) and the Vite + Preact rend
   resume/PII fragments, and the API key must never cross IPC into the UI.
 - New IPC payload fields get the same whitelist treatment (sanitize in `src/lib/**`, cover with a
   test) — never pass raw heartbeat/log objects through.
+- Explicit user-invoked exceptions are limited to the account editor described in `security.md` and
+  assist-only `dash:assist` (owner-sanctioned 2026-07-23): manually pasted vacancy text goes to main,
+  and only `{ok, source, account, score, draft}` returns. Resume/preferences remain main-only; the
+  vacancy and draft are never persisted, logged, cached, or included in telemetry/live payloads.
+  Assist metrics may expose only prepared counts/rounded score averages plus whitelisted
+  `{applicationId, source, account, stage, score, at}` recent metadata from
+  `logs/assist-events.jsonl`; no vacancy/resume/preferences/draft text or derived funnel stages.
 
 ## Verification
 - JSX/renderer code is **not** covered by `node --test` (see `testing.md`). UI acceptance =

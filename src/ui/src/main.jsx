@@ -13,6 +13,7 @@ import { Titlebar } from './components/Titlebar.jsx';
 import { ToastHost } from './components/ToastHost.jsx';
 import { Dashboard } from './views/Dashboard.jsx';
 import { Accounts } from './views/Accounts.jsx';
+import { Assist } from './views/Assist.jsx';
 import { Tasks } from './views/Tasks.jsx';
 import { Live } from './views/Live.jsx';
 import { History } from './views/History.jsx';
@@ -34,6 +35,7 @@ globalThis.__hhState = { metrics, live, accounts, tasks, toasts, theme, route };
 const VIEWS = {
   dashboard: Dashboard,
   accounts: Accounts,
+  assist: Assist,
   tasks: Tasks,
   live: Live,
   history: History,

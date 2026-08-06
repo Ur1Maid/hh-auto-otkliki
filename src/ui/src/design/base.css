@@ -41,13 +41,6 @@ h1, h2, h3, h4, h5, h6 {
   font-weight: var(--fw-semibold);
 }
 
-/* TURA: главные заголовки — жирные, UPPERCASE, слегка разреженные */
-h1, h2 {
-  text-transform: uppercase;
-  letter-spacing: var(--ls-wide);
-  font-weight: var(--fw-bold);
-}
-
 h1 { font-size: var(--fs-2xl); }
 h2 { font-size: var(--fs-xl); }
 h3 { font-size: var(--fs-lg); }

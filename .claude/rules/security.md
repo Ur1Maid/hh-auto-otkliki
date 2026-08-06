@@ -56,7 +56,14 @@ This tool holds live credentials and real personal data. These rules are non-neg
   (owner's machine), NOT telemetry. Rules for it: content stays **scoped to its own account**
   (`normalizeAccountName` → path-traversal-safe), is **never logged** (no `console.log` of file
   bodies), and never leaks into metrics/live/`sanitizeEvent` payloads. `dash:delete-account` carries
-  only the account name (no PII).
+  only the account name (no PII). **Assist-only carve-out (owner-sanctioned 2026-07-23):**
+  `dash:assist` may carry a manually pasted vacancy text renderer → main and the generated draft
+  main → renderer. The selected account's resume/preferences stay main-only; the assist input is
+  bounded and validated, and the response is an explicit whitelist. Vacancy/resume/preferences/draft
+  text is never persisted, logged, cached, or added to telemetry. The only Assist telemetry is
+  append-only `logs/assist-events.jsonl` with exact metadata
+  `{schemaVersion, applicationId, source, account, stage, score, at}`; renderer metrics expose only
+  its whitelisted counts, averages, account aliases, sources, UUIDs, stage and timestamps.
 - **Spawn env is secret-bearing.** Children spawned from the panel inherit env that may contain
   `DEEPSEEK_API_KEY` — never log/serialize the spawn env; keep `nodeSpawnEnv()`
   (`ELECTRON_RUN_AS_NODE`) as the single spawn-env builder.

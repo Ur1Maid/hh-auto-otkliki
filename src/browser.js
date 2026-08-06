@@ -1,6 +1,7 @@
 import { chromium } from 'playwright';
 import { getAccountStorageStatePath } from './config.js';
 import { isApplyFlowUrl } from './lib/popupPolicy.js';
+import { detectPageAntiBot } from './lib/runState.js';
 
 // Кэп на любую навигацию (вместо дефолтных 30с Playwright): одна медленная страница не должна
 // вешать прогон и генерить «Ошибка: таймаут». 25с — с запасом для честной загрузки, но заметно
@@ -12,16 +13,21 @@ export async function shouldKeepApplyFlowPopup(popup, timeoutMs = APPLY_FLOW_POP
   let url = '';
   try { url = popup.url(); } catch { return false; }
 
-  if (isApplyFlowUrl(url)) return true;
+  if (isApplyFlowUrl(url) || detectPageAntiBot({ url })) return true;
   if (url !== 'about:blank') return false;
 
   try {
-    await popup.waitForURL((candidateUrl) => isApplyFlowUrl(String(candidateUrl)), { timeout: timeoutMs });
+    await popup.waitForURL(
+      (candidateUrl) => isApplyFlowUrl(String(candidateUrl)) || detectPageAntiBot({ url: String(candidateUrl) }),
+      { timeout: timeoutMs },
+    );
   } catch {
-    return false;
+    try { url = popup.url(); } catch { return false; }
+    return isApplyFlowUrl(url) || detectPageAntiBot({ url });
   }
 
-  try { return isApplyFlowUrl(popup.url()); } catch { return false; }
+  try { url = popup.url(); } catch { return false; }
+  return isApplyFlowUrl(url) || detectPageAntiBot({ url });
 }
 
 export async function launchBrowser({ account = 'default', storageStatePath = getAccountStorageStatePath(account), useSavedSession = true, slowMo = 80 } = {}) {
@@ -84,7 +90,7 @@ export async function launchBrowser({ account = 'default', storageStatePath = ge
       try {
         await popup.waitForLoadState('domcontentloaded').catch(() => {});
         // hh.ru иногда открывает форму отклика как about:blank и навигирует её клиентски позже —
-        // ждём коротко именно allowlisted URL формы. Внешний URL или таймаут не сохраняют вкладку.
+        // ждём коротко allowlisted URL формы или trusted CAPTCHA. Внешний URL закрываем.
         if (await shouldKeepApplyFlowPopup(popup)) return;
         await popup.close().catch(() => {});
       } catch { /* best-effort: лишняя вкладка — не критично для прогона */ }

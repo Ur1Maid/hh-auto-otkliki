@@ -52,8 +52,17 @@ import {
   COLLECT_LOGGED_OUT,
   COLLECT_EMPTY_SEARCH,
 } from './lib/collectState.js';
-import { detectAntiBot, RUN_STATE_CAPTCHA } from './lib/runState.js';
-import { withTimeout } from './lib/withTimeout.js';
+import {
+  detectPageAntiBot,
+  RUN_STATE_CAPTCHA,
+} from './lib/runState.js';
+import {
+  detectCaptchaOnPage,
+  hhVacancyId,
+  pageMatchesVacancy,
+  pauseWhileCaptcha,
+  runAfterCaptchaGate,
+} from './lib/captchaPause.js';
 import { buildRunCounters } from './lib/runCounters.js';
 import { isFlowFatal } from './lib/flowFatal.js';
 import { clampFieldIndex } from './lib/fieldIndex.js';
@@ -69,38 +78,22 @@ const DEFAULT_RESUME_SKILLS_LIMIT = 30;
 // в боевом режиме (не в --dry-run). Настраивается через --min-delay / --max-delay.
 const DEFAULT_MIN_DELAY_SEC = 0.5;
 const DEFAULT_MAX_DELAY_SEC = 3.5;
-// Таймаут-гард на сбор вакансий (M16.4): навигация/пагинация поиска не должна висеть
-// вечно (боль M16 — apply застревал на фазе collecting). Бюджет щедрый — легитимный
-// сбор пула (до ~10 страниц по 100) укладывается; превышение → graceful-стоп шага.
-// 600с (было 180с, чинили 2026-07-04): после фикса зависших страниц пагинация реально
-// листает до ~50 страниц × ~5с ≈ 250с — старый бюджет, рассчитанный на «10 страниц по 100»,
-// срубал здоровый сбор и ВЫБРАСЫВАЛ собранное (643 вакансии → 0 откликов). Основной стоп
-// теперь мягкий — дедлайн ВНУТРИ collectFromSearch (возвращает собранное); этот внешний
-// кэп — только страховка от полного зависания шага.
-const COLLECT_VACANCIES_TIMEOUT_MS = 600000;
 // Мягкий дедлайн самого сбора: прекращаем листать и работаем с тем, что собрано.
 const COLLECT_SOFT_BUDGET_MS = 480000;
-// Уникальный сентинел таймаута сбора — отличим от любого валидного результата collect.
-const COLLECT_TIMEOUT = Symbol('collect-timeout');
-// Под-лимит на ОДНУ страницу выдачи (M18.4): навигация+чтение одной страницы пагинации
-// не должны висеть и съедать весь бюджет COLLECT_VACANCIES_TIMEOUT_MS. При превышении —
-// прекращаем сбор с уже накопленным частичным пулом (не роняем шаг, не «таймаутим» всё).
-const COLLECT_PAGE_TIMEOUT_MS = 30000;
-const COLLECT_PAGE_TIMEOUT = Symbol('collect-page-timeout');
+// Навигация имеет browser-level timeout; loadSearchPage полностью завершается до следующего шага,
+// чтобы после срабатывания CAPTCHA не осталось фоновых DOM-операций.
+const COLLECT_PAGE_FAILED = Symbol('collect-page-failed');
+const COLLECT_CAPTCHA = Symbol('collect-captcha');
 // Ретраи загрузки одной страницы выдачи (M18.5): страница выдачи hh.ru иногда транзиентно
 // виснет/отдаёт пусто — один медленный ответ не должен убивать весь сбор.
 const PAGE_LOAD_ATTEMPTS = 3;
 // Базовая пауза между попытками (умножается на номер попытки).
 const PAGE_RETRY_BACKOFF_MS = 3000;
-// Антибот/капча на пустой странице выдачи (M20.x, «чиним отклики»): даём оператору
-// ограниченное время решить капчу вручную в открытом (headful) окне браузера, прежде чем сдаться.
-const CAPTCHA_WAIT_TOTAL_MS = 180000;
-const CAPTCHA_POLL_MS = 5000;
 const RESPONSE_POPUP_TIMEOUT_MS = 3000;
 const APPLY_POPUP_URL_TIMEOUT_MS = 5000;
-// Машинный предел бесплодных раундов «решено, но пусто» на одной странице (страховка от
-// бесконечного цикла, если после решения капчи карточки так и не отрисовались).
-const CAPTCHA_MAX_EMPTY_ROUNDS = 3;
+const CAPTCHA_POLL_MS = 1000;
+const CAPTCHA_HEARTBEAT_INTERVAL_MS = 5000;
+const FORM_RETRY_AFTER_CAPTCHA = Symbol('form-retry-after-captcha');
 const deepSeekDebugPath = path.join(logsDir, 'deepseek-debug.jsonl');
 const scoreCachePath = path.join(dataDir, 'score-cache.json');
 const appliedCachePath = path.join(dataDir, 'applied-cache.json');
@@ -290,8 +283,8 @@ async function loadKnowledgeBase(directory) {
 
 // Навигация + чтение одной страницы выдачи (M18.4). Вынесено для пер-страничного
 // таймаут-гарда: зависшая навигация/чтение одной страницы не должны блокировать весь сбор.
-// Все шаги best-effort — единичный сбой страницы возвращает пустой список (сбор продолжится
-// или завершится с частичным пулом), не роняет collectFromSearch.
+// Все шаги best-effort — единичный сбой страницы возвращает пустой список, а CAPTCHA —
+// сигнал для passive pause в collectFromSearch.
 async function loadSearchPage(page, nextUrl) {
   // Пошаговые тайминги (чиним «страница 2+ виснет >30с»): изолированные замеры не
   // воспроизводят зависание — только этот лог покажет, какой шаг съедает бюджет в prod.
@@ -303,8 +296,13 @@ async function loadSearchPage(page, nextUrl) {
   // догружает DOM до состояния domcontentloaded — goto с этим waitUntil висел ~30с.
   // 'commit' возвращается сразу по приходу ответа сервера; дальше — ограниченное ожидание
   // карточек ниже (не бесконечное), так что и успех, и неудача теперь быстрые.
-  await page.goto(nextUrl.toString(), { waitUntil: 'commit' }).catch(() => {});
+  const navOk = await page
+    .goto(nextUrl.toString(), { waitUntil: 'commit' })
+    .then(() => true)
+    .catch(() => false);
   mark('goto');
+  if (await pageHasAntiBot(page)) return COLLECT_CAPTCHA;
+  if (!navOk) return COLLECT_PAGE_FAILED;
   await dismissHarmlessPopups(page);
   mark('popups');
   // Ждём появления карточек выдачи под таймаутом (капча/медленная выдача не вешают сбор).
@@ -320,8 +318,7 @@ async function loadSearchPage(page, nextUrl) {
   return extractSearchPageItems(page);
 }
 
-// Читает карточки выдачи с ТЕКУЩЕЙ страницы без навигации (1a: вынесено из loadSearchPage
-// для повторного использования в captcha-ветке, где reload пере-взводит капчу).
+// Читает карточки выдачи с ТЕКУЩЕЙ страницы без навигации.
 // Все DOM-вызовы best-effort (.catch(() => [])).
 async function extractSearchPageItems(page) {
   // Карточки выдачи: URL + флаг удалёнки + компания (M3.8) + текст плашки совпадения (M3.3).
@@ -356,30 +353,7 @@ async function extractSearchPageItems(page) {
   return [...cards, ...flat.map((url) => ({ url, remote: false }))];
 }
 
-// Даёт оператору bounded-время решить антибот-капчу вручную в открытом (headful) окне
-// браузера (M20.x, «чиним отклики»): не автоматизирует и не обходит капчу — только ждёт
-// и поллит появление карточек выдачи. Никогда не бросает и не виснет дольше отведённого
-// бюджета (все Playwright-вызовы `.catch`-заглушены). Возвращает true, если карточки
-// появились (капча решена), false — если бюджет исчерпан.
-async function waitForCaptchaSolved(page, readySelector = '[data-qa="vacancy-serp__vacancy"]', totalMs = CAPTCHA_WAIT_TOTAL_MS, pollMs = CAPTCHA_POLL_MS) {
-  console.log(`Капча — решите проверку в открытом окне (жду до ${Math.round(totalMs / 1000)}с)…`);
-  const deadline = Date.now() + totalMs;
-  while (Date.now() < deadline) {
-    // 5-секундный waitForSelector одновременно и интервал поллинга, и сама проверка.
-    const appeared = await page
-      .waitForSelector(readySelector, { timeout: pollMs })
-      .then(() => true)
-      .catch(() => false);
-    if (appeared) {
-      console.log('Капча решена — продолжаю сбор.');
-      return true;
-    }
-  }
-  console.log('Капча не решена за отведённое время — прекращаю сбор.');
-  return false;
-}
-
-async function collectFromSearch(page, searchUrl, limit) {
+async function collectFromSearch(page, searchUrl, limit, waitForCaptcha) {
   const seen = new Set();   // канонические URL, уже собранные (дедуп во время сбора)
   const items = [];         // сырые карточки { url, remote } в DOM-порядке
   const baseUrl = new URL(searchUrl);
@@ -388,17 +362,15 @@ async function collectFromSearch(page, searchUrl, limit) {
   // нестандартным («ботным»). Пагинация page=N при этом честно листает (проверено rapid-fire).
   let pageIndex = Number(baseUrl.searchParams.get('page') || 0);
   let pagesWithoutNewVacancies = 0;
-  // Мягкий дедлайн сбора: важнее вернуть СОБРАННОЕ, чем дособрать хвост. Внешний
-  // withTimeout при срабатывании выбрасывает всё (сентинел вместо результата) — поэтому
-  // бюджет контролируем внутри и выходим штатно с частичным пулом.
-  const collectDeadline = performance.now() + COLLECT_SOFT_BUDGET_MS;
+  // Мягкий дедлайн сбора: важнее вернуть СОБРАННОЕ, чем дособрать хвост. Пауза CAPTCHA
+  // не входит в бюджет; после неё продолжаем с текущей живой страницы.
+  let collectDeadline = performance.now() + COLLECT_SOFT_BUDGET_MS;
   // Подряд зависшие страницы: одну зависшую СКИПАЕМ (теряем max ~20 вакансий), сбор
   // продолжается со следующей. Прежний break на первой же зависшей обрывал ВЕСЬ сбор —
   // прогоны вечно крутили первые 20 (сплошь already_applied) и «не работали». Стоп только
   // после HUNG_PAGES_MAX_STREAK подряд (сеть/сессия умерла — дальше смысла нет).
   const HUNG_PAGES_MAX_STREAK = 3;
   let hungStreak = 0;
-  let captchaGaveUp = false; // капча не решена за отведённое время — прекращаем сбор совсем
 
   while (seen.size < limit && pagesWithoutNewVacancies < 2) {
     if (performance.now() > collectDeadline) {
@@ -413,82 +385,64 @@ async function collectFromSearch(page, searchUrl, limit) {
     // бюджет сбора — при превышении прекращаем с уже накопленным частичным пулом.
     // Ретраи (M18.5): зависание или пустая ПЕРВАЯ страница почти всегда транзиентны —
     // даём странице ещё шанс перед тем, как сдаться.
-    let pageItems = COLLECT_PAGE_TIMEOUT;
-    // Машинный предел на цикл «капча решена, но страница всё ещё пустая» (M20.x): если после
-    // решения капчи $$eval вернул пусто (SPA-перерисовка / капча пере-взвелась), мы снова
-    // ловим капчу и снова ждём — без этого счётчика цикл завершается только когда человек
-    // перестанет решать. Ограничиваем N бесплодными раундами на одной странице.
-    let captchaEmptyRounds = 0;
+    let pageItems = COLLECT_PAGE_FAILED;
     for (let attempt = 1; attempt <= PAGE_LOAD_ATTEMPTS; attempt += 1) {
-      pageItems = await withTimeout(
-        loadSearchPage(page, nextUrl),
-        COLLECT_PAGE_TIMEOUT_MS,
-        COLLECT_PAGE_TIMEOUT,
-      );
-      const timedOut = pageItems === COLLECT_PAGE_TIMEOUT;
+      const preLoadPauseStartedAt = performance.now();
+      const loaded = await runAfterCaptchaGate({
+        page,
+        waitForCaptcha,
+        action: () => loadSearchPage(page, nextUrl),
+      });
+      if (loaded.paused) collectDeadline += performance.now() - preLoadPauseStartedAt;
+      pageItems = loaded.value;
+      const pauseStartedAt = performance.now();
+      const paused = await waitForCaptcha(page);
+      if (paused) collectDeadline += performance.now() - pauseStartedAt;
+      if (pageItems === COLLECT_CAPTCHA || paused) {
+        await settlePage(page, 'searchCards');
+        pageItems = await extractSearchPageItems(page);
+      }
+      const timedOut = pageItems === COLLECT_PAGE_FAILED;
       // Пустая страница, пока НИЧЕГО не собрано, — почти всегда транзиентный троттлинг hh.ru,
       // а не «нет вакансий». Пустая страница ПОСЛЕ реальных результатов (seen>0) не ретраится —
       // это конец выдачи, её ловит pagesWithoutNewVacancies ниже.
       const emptyWhileNothingCollected = !timedOut && pageItems.length === 0 && seen.size === 0;
 
-      // Пустая страница, пока ничего не собрано, может быть не троттлингом, а антибот-капчей
-      // (M20.x). Проверяем текст страницы (untrusted — только матчится detectAntiBot, наружу/в
-      // лог не эхо-ится) и, если это капча, даём оператору bounded-время решить её вручную в
-      // открытом окне, не тратя на это обычную попытку-ретрай.
-      if (emptyWhileNothingCollected) {
-        const antiBotText = await getVisibleText(page);
-        if (detectAntiBot(antiBotText)) {
-          captchaEmptyRounds += 1;
-          if (captchaEmptyRounds > CAPTCHA_MAX_EMPTY_ROUNDS) {
-            // Страница остаётся пустой даже после нескольких решений капчи — дальше ждать
-            // бессмысленно (защита от бесконечного цикла). Прекращаем сбор с накопленным.
-            console.log(`Капча: страница осталась пустой после ${CAPTCHA_MAX_EMPTY_ROUNDS} решений — прекращаю сбор, возвращаю собранное (${seen.size}).`);
-            pageItems = [];
-            captchaGaveUp = true;
-            break;
-          }
-          const solved = await waitForCaptchaSolved(page);
-          if (solved) {
-            // Капча решена в том же окне — hh.ru уже показал выдачу на ТЕКУЩЕЙ странице.
-            // НЕ делаем goto (перезагрузка пере-взвела бы капчу): читаем карточки как есть.
-            pageItems = await extractSearchPageItems(page);
-            if (pageItems.length === 0) {
-              // Гонка SPA-перерисовки: карточки ещё не отрисованы. Ждём их на ТОЙ ЖЕ странице
-              // (без перезагрузки) и перечитываем — один добор. Останется пусто → выходим ниже.
-              await page.waitForSelector('[data-qa="vacancy-serp__vacancy"]', { timeout: 15000 }).catch(() => {});
-              pageItems = await extractSearchPageItems(page);
-            }
-            break;
-          }
-          // Оператор не успел решить капчу — прекращаем сбор с уже накопленным (обычно
-          // пустым) пулом; processAccount распознает 0 вакансий и напишет captcha-хартбит.
-          console.log(`Страница ${pageIndex + 1} выдачи: капча не решена — прекращаю сбор, возвращаю собранное (${seen.size}).`);
-          pageItems = [];
-          captchaGaveUp = true;
-          break;
-        }
-      }
-
       if (!timedOut && !emptyWhileNothingCollected) break; // успех — есть карточки (или конец выдачи)
       if (attempt < PAGE_LOAD_ATTEMPTS) {
         console.log(
-          `Страница ${pageIndex + 1} выдачи ${timedOut ? `зависла (>${Math.round(COLLECT_PAGE_TIMEOUT_MS / 1000)}с)` : 'вернулась пустой'} ` +
+          `Страница ${pageIndex + 1} выдачи ${timedOut ? 'не загрузилась' : 'вернулась пустой'} ` +
           `(попытка ${attempt}/${PAGE_LOAD_ATTEMPTS}) — повтор через ${Math.round((PAGE_RETRY_BACKOFF_MS * attempt) / 1000)}с.`,
         );
-        await page.waitForTimeout(PAGE_RETRY_BACKOFF_MS * attempt).catch(() => {});
+        const preRetryPauseStartedAt = performance.now();
+        const pausedBeforeRetry = await waitForCaptcha(page);
+        if (pausedBeforeRetry) {
+          collectDeadline += performance.now() - preRetryPauseStartedAt;
+          await settlePage(page, 'searchCards');
+          pageItems = await extractSearchPageItems(page);
+          if (pageItems.length > 0) break;
+        }
+        await page.waitForTimeout(PAGE_RETRY_BACKOFF_MS * attempt);
+        const retryPauseStartedAt = performance.now();
+        const pausedAfterRetry = await waitForCaptcha(page);
+        if (pausedAfterRetry) {
+          collectDeadline += performance.now() - retryPauseStartedAt;
+          await settlePage(page, 'searchCards');
+          pageItems = await extractSearchPageItems(page);
+          if (pageItems.length > 0) break;
+        }
       }
     }
-    if (captchaGaveUp) break; // сдались на капче — выходим с уже накопленным (частичным) пулом
-    if (pageItems === COLLECT_PAGE_TIMEOUT) {
+    if (pageItems === COLLECT_PAGE_FAILED) {
       hungStreak += 1;
       if (hungStreak >= HUNG_PAGES_MAX_STREAK) {
-        console.log(`Страница ${pageIndex + 1} выдачи зависла (>${Math.round(COLLECT_PAGE_TIMEOUT_MS / 1000)}с), подряд зависших ${hungStreak} — прекращаю сбор, возвращаю собранное (${seen.size}).`);
+        console.log(`Страница ${pageIndex + 1} выдачи не загрузилась, подряд сбоев ${hungStreak} — прекращаю сбор, возвращаю собранное (${seen.size}).`);
         break;
       }
       // Скип одной зависшей страницы: транзиентный слоу-волл/нагрузка не должны обрывать
       // весь сбор (боль «viewed 20, откликов 0»). pagesWithoutNewVacancies не трогаем —
       // это счётчик конца выдачи, а не сбоев.
-      console.log(`Страница ${pageIndex + 1} выдачи зависла (>${Math.round(COLLECT_PAGE_TIMEOUT_MS / 1000)}с) после ${PAGE_LOAD_ATTEMPTS} попыток — пропускаю её и продолжаю сбор (собрано ${seen.size}).`);
+      console.log(`Страница ${pageIndex + 1} выдачи не загрузилась после ${PAGE_LOAD_ATTEMPTS} попыток — пропускаю её и продолжаю сбор (собрано ${seen.size}).`);
       pageIndex += 1;
       continue;
     }
@@ -510,7 +464,15 @@ async function collectFromSearch(page, searchUrl, limit) {
     // Человеческая пауза между страницами выдачи (анти-бот-пейсинг, как между откликами):
     // мгновенная пагинация — самый ботный паттерн; 0.4–1.2с почти не замедляют сбор.
     if (seen.size < limit) {
-      await page.waitForTimeout(randomDelayMs(400, 1200)).catch(() => {});
+      const prePacingPauseStartedAt = performance.now();
+      if (await waitForCaptcha(page)) {
+        collectDeadline += performance.now() - prePacingPauseStartedAt;
+      }
+      await page.waitForTimeout(randomDelayMs(400, 1200));
+      const postPacingPauseStartedAt = performance.now();
+      if (await waitForCaptcha(page)) {
+        collectDeadline += performance.now() - postPacingPauseStartedAt;
+      }
     }
   }
 
@@ -569,7 +531,9 @@ async function clickResponseButton(page, button) {
     await button.click({ timeout: 2500 });
   } catch (error) {
     const popup = await popupPromise;
-    if (popup) await popup.close().catch(() => {});
+    if (popup && await acceptApplyPopup(popup)) {
+      return { clicked: true, popup };
+    }
     const message = String(error?.message || '');
     if (/intercepts pointer events|Timeout \d+ms exceeded|not receive pointer events/i.test(message)) {
       return { clicked: false, popup: null };
@@ -588,10 +552,15 @@ async function acceptApplyPopup(popup) {
 
   if (popupUrl === 'about:blank') {
     await popup
-      .waitForURL((candidateUrl) => isApplyFlowUrl(String(candidateUrl)), { timeout: APPLY_POPUP_URL_TIMEOUT_MS })
+      .waitForURL(
+        (candidateUrl) => isApplyFlowUrl(String(candidateUrl)) || detectPageAntiBot({ url: String(candidateUrl) }),
+        { timeout: APPLY_POPUP_URL_TIMEOUT_MS },
+      )
       .catch(() => {});
     try { popupUrl = popup.url(); } catch { popupUrl = ''; }
   }
+
+  if (await pageHasAntiBot(popup)) return popup;
 
   if (!isApplyFlowUrl(popupUrl)) {
     await popup.close().catch(() => {});
@@ -603,6 +572,24 @@ async function acceptApplyPopup(popup) {
 
 async function getVisibleText(page) {
   return page.locator('body').innerText({ timeout: 3000 }).catch(() => '');
+}
+
+async function pageHasAntiBot(page) {
+  return detectCaptchaOnPage(page);
+}
+
+function isTrustedHhVacancyUrl(value) {
+  try {
+    const url = new URL(value);
+    const hostname = url.hostname.toLowerCase();
+    return (
+      url.protocol === 'https:' &&
+      (hostname === 'hh.ru' || hostname.endsWith('.hh.ru')) &&
+      /^\/vacancy\/\d+\/?$/.test(url.pathname)
+    );
+  } catch {
+    return false;
+  }
 }
 
 // Диагностика причины «сбор не дал вакансий» по состоянию страницы (M18.x).
@@ -1734,9 +1721,11 @@ async function askDeepSeekForm({ fields, choiceGroups, vacancy, deepSeekContext 
   return normalized;
 }
 
-async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
+async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy, waitForCaptcha) {
+  if (await waitForCaptcha(page)) return FORM_RETRY_AFTER_CAPTCHA;
   const fields = await collectTextFields(page);
   const choiceGroups = await getChoiceGroups(page);
+  if (await waitForCaptcha(page)) return FORM_RETRY_AFTER_CAPTCHA;
 
   if (fields.length === 0 && choiceGroups.length === 0) {
     return 0;
@@ -1745,6 +1734,7 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
   console.log(`Форма: текстовых полей ${fields.length}, групп выбора ${choiceGroups.length}.`);
 
   const answer = await askDeepSeekForm({ fields, choiceGroups, vacancy, deepSeekContext });
+  if (await waitForCaptcha(page)) return FORM_RETRY_AFTER_CAPTCHA;
   const textInputs = page.locator('textarea, input[type="text"]');
   const choiceInputs = page.locator('input[type="checkbox"], input[type="radio"]');
   // M27.4: актуальные размеры локаторов для валидации индексов — страница могла
@@ -1754,6 +1744,7 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
   let filled = 0;
 
   for (const fieldAnswer of answer.fields) {
+    if (await waitForCaptcha(page)) return FORM_RETRY_AFTER_CAPTCHA;
     // M27.4: строгая валидация индекса от модели — `.nth(-1)` молча пишет в ПОСЛЕДНЕЕ
     // поле; вне диапазона [0, count) → пропускаем поле, а не пишем в чужое.
     const index = clampFieldIndex(Number(fieldAnswer.index), textInputCount);
@@ -1772,12 +1763,14 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
 
     // M27.3: отцепившийся/пропавший input не должен ронять вакансию — как остальные DOM-вызовы.
     const didFill = await input.fill(value).then(() => true).catch(() => false);
+    if (await waitForCaptcha(page)) return FORM_RETRY_AFTER_CAPTCHA;
     if (!didFill || !(await input.inputValue().catch(() => '')).trim()) continue;
     await input.evaluate((element) => element.setAttribute('data-deepseek-attempted', '1')).catch(() => {});
     filled += 1;
   }
 
   for (const group of choiceGroups) {
+    if (await waitForCaptcha(page)) return FORM_RETRY_AFTER_CAPTCHA;
     // M27.4: индексы группы — из снимка страницы до API-вызова; вне диапазона → снимок
     // устарел, пропускаем (клик по чужому input опаснее пропуска вопроса).
     const firstIndex = clampFieldIndex(group.options[0].index, choiceInputCount);
@@ -1794,12 +1787,14 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
 
     let groupFilled = 0;
     for (const option of selectedOptions) {
+      if (await waitForCaptcha(page)) return FORM_RETRY_AFTER_CAPTCHA;
       const optionIndex = clampFieldIndex(option.index, choiceInputCount);
       if (optionIndex === -1) continue;
       const input = choiceInputs.nth(optionIndex);
       await input.check({ force: true }).catch(async () => {
         await input.click({ force: true }).catch(() => {});
       });
+      if (await waitForCaptcha(page)) return FORM_RETRY_AFTER_CAPTCHA;
       if (!(await input.isChecked().catch(() => false))) continue;
       groupFilled += 1;
       filled += 1;
@@ -1818,19 +1813,33 @@ async function fillDeepSeekFormBatch(page, deepSeekContext, vacancy) {
   return filled;
 }
 
-async function completeApplicationFlow(page, deepSeekContext, vacancy, { dryRun = false } = {}) {
+async function completeApplicationFlow(page, deepSeekContext, vacancy, waitForCaptcha, { dryRun = false } = {}) {
   // Defense-in-depth: блокируем отправку, если --dry-run активен (на случай вызова иным путём).
   if (!isSubmitAllowed({ dryRun })) return { status: 'dry_run' };
 
-  for (let attempt = 0; attempt < 5; attempt += 1) {
+  let attempt = 0;
+  while (attempt < 5) {
+    const pausedBeforeActions = await waitForCaptcha(page);
+    if (!pageMatchesVacancy(page.url(), vacancy.vacancyId)) return { status: 'manual_needed' };
+    if (pausedBeforeActions) continue;
     await dismissHarmlessPopups(page);
+    const pausedAfterDismiss = await waitForCaptcha(page);
+    if (!pageMatchesVacancy(page.url(), vacancy.vacancyId)) return { status: 'manual_needed' };
+    if (pausedAfterDismiss) continue;
 
     if (await pageLooksApplied(page)) {
       return { status: 'clicked' };
     }
 
     await openCoverLetterEditor(page);
-    await fillDeepSeekFormBatch(page, deepSeekContext, vacancy);
+    const pausedAfterEditor = await waitForCaptcha(page);
+    if (!pageMatchesVacancy(page.url(), vacancy.vacancyId)) return { status: 'manual_needed' };
+    if (pausedAfterEditor) continue;
+    const fillResult = await fillDeepSeekFormBatch(page, deepSeekContext, vacancy, waitForCaptcha);
+    if (fillResult === FORM_RETRY_AFTER_CAPTCHA) continue;
+    const pausedAfterFill = await waitForCaptcha(page);
+    if (!pageMatchesVacancy(page.url(), vacancy.vacancyId)) return { status: 'manual_needed' };
+    if (pausedAfterFill) continue;
 
     // Агрессивный режим (санкция владельца 2026-07-06): тест/анкета/обязательные вопросы
     // больше НЕ роняют вакансию ранним manual_needed. Поля заполняются на этой и следующих
@@ -1840,27 +1849,60 @@ async function completeApplicationFlow(page, deepSeekContext, vacancy, { dryRun 
     }
 
     await selectFirstResumeOption(page);
+    const pausedAfterResume = await waitForCaptcha(page);
+    if (!pageMatchesVacancy(page.url(), vacancy.vacancyId)) return { status: 'manual_needed' };
+    if (pausedAfterResume) continue;
 
     const clicked = await clickFirstVisibleByText(page, APPLICATION_FLOW_BUTTON_TEXTS);
     if (!clicked) {
+      const pausedWithoutClick = await waitForCaptcha(page);
+      if (!pageMatchesVacancy(page.url(), vacancy.vacancyId)) return { status: 'manual_needed' };
+      if (pausedWithoutClick) continue;
       if (await pageLooksApplied(page)) return { status: 'clicked' };
       console.log('Кнопка продолжения исчезла, но подтверждения отправки нет — требуется ручная проверка.');
       return { status: 'manual_needed' };
     }
+    const pausedAfterClick = await waitForCaptcha(page);
+    if (!pageMatchesVacancy(page.url(), vacancy.vacancyId)) return { status: 'manual_needed' };
+    if (pausedAfterClick) continue;
 
     // Ждём перерисовки следующего шага формы по сигналу под кэпом вместо слепого сна (M21.2).
     await settlePage(page, 'applyStep');
+    const pausedAfterSettle = await waitForCaptcha(page);
+    if (!pageMatchesVacancy(page.url(), vacancy.vacancyId)) return { status: 'manual_needed' };
+    if (pausedAfterSettle) continue;
+    attempt += 1;
   }
 
+  await waitForCaptcha(page);
+  if (!pageMatchesVacancy(page.url(), vacancy.vacancyId)) return { status: 'manual_needed' };
   if (await pageLooksApplied(page)) return { status: 'clicked' };
 
   // Последний резерв: после нескольких попыток форма всё ещё требует шага, который не удалось
-  // заполнить автоматически (нестандартный виджет/капча/graded-тест без данных) — пропускаем.
+  // заполнить автоматически (нестандартный виджет/graded-тест без данных) — пропускаем.
   if (await pageHasRequiredManualStep(page)) {
-    console.log('После нескольких попыток форма всё ещё требует ручного шага (нестандартный виджет/капча) — пропускаю вакансию.');
+    const pausedAtManualStep = await waitForCaptcha(page);
+    if (!pageMatchesVacancy(page.url(), vacancy.vacancyId)) return { status: 'manual_needed' };
+    if (pausedAtManualStep) return completeApplicationFlow(
+      page,
+      deepSeekContext,
+      vacancy,
+      waitForCaptcha,
+      { dryRun },
+    );
+    console.log('После нескольких попыток форма всё ещё требует ручного шага (нестандартный виджет/graded-тест) — пропускаю вакансию.');
     return { status: 'manual_needed' };
   }
 
+  const pausedAtEnd = await waitForCaptcha(page);
+  if (!pageMatchesVacancy(page.url(), vacancy.vacancyId)) return { status: 'manual_needed' };
+  if (pausedAtEnd) return completeApplicationFlow(
+    page,
+    deepSeekContext,
+    vacancy,
+    waitForCaptcha,
+    { dryRun },
+  );
   console.log('Не удалось подтвердить завершение отклика после нескольких шагов — требуется ручная проверка.');
   return { status: 'manual_needed' };
 }
@@ -1882,13 +1924,14 @@ async function appendLog(entry, account = 'default') {
   await appendFile(getAccountLogPath(account), `${JSON.stringify({ ...entry, account, at: new Date().toISOString() })}\n`);
 }
 
-async function reviewVacancy(page, url, index, total, { account = 'default', autoApply = false, dryRun = false, deepSeekContext, resumeUpgradeCollector, scoreCache = null, appliedCache = null, resumeHash = '', remoteFromCard = false, matchPercentFromCard = null, onPhase = () => {} } = {}) {
+async function reviewVacancy(page, url, index, total, { account = 'default', autoApply = false, dryRun = false, deepSeekContext, resumeUpgradeCollector, scoreCache = null, appliedCache = null, resumeHash = '', remoteFromCard = false, matchPercentFromCard = null, onPhase = () => {}, waitForCaptcha } = {}) {
   // Кэш applied больше НЕ пропускает вакансию без открытия страницы (изменение 2026-07-04,
   // запрос владельца): hh.ru при нескольких резюме позволяет откликнуться на «уже откликнутую»
   // вакансию другим резюме — возможность видна только по живой кнопке отклика на странице.
   // Ранний кэш-скип (M28.3) прятал кнопку → вакансии терялись. Кэш остаётся write-only
   // (markApplied ниже) — как журнал; решение принимает наличие кнопки (см. pageLooksApplied-блок).
-  const appliedCacheEntryKey = appliedCache ? appliedKey(account, resumeHash, url) : '';
+  let appliedCacheEntryKey = '';
+  let expectedVacancyId = hhVacancyId(url);
 
   // M21.3: если карточка выдачи уже даёт уверенный low-match reject (M3.3), открывать
   // страницу ради скоринга не нужно — исход известен из данных карточки (0 goto, 0 токенов).
@@ -1909,18 +1952,43 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   // goto в .catch — медленная/зависшая страница → быстрый пропуск ЭТОЙ вакансии
   // (status skipped/reason nav_timeout), цикл идёт дальше. Раньше незащищённый goto бросал
   // таймаут → per-vacancy catch писал ERROR-хартбит «таймаут» на каждой медленной странице.
-  const navOk = await page
-    .goto(url, { waitUntil: 'domcontentloaded' })
-    .then(() => true)
-    .catch(() => false);
-  if (!navOk) {
+  const navigation = await runAfterCaptchaGate({
+    page,
+    waitForCaptcha,
+    action: () => page
+      .goto(url, { waitUntil: 'domcontentloaded' })
+      .then(() => true)
+      .catch(() => false),
+  });
+  const navOk = navigation.value;
+  const pausedAfterNavigation = await waitForCaptcha(page);
+  if (!navOk && !pausedAfterNavigation) {
     console.log(`[${account}] [${index}/${total}] Страница вакансии не загрузилась вовремя — пропускаю (nav_timeout).`);
     return { status: 'skipped', reason: 'nav_timeout' };
   }
+  const currentUrl = page.url();
+  const currentVacancyId = hhVacancyId(currentUrl);
+  if (!expectedVacancyId) expectedVacancyId = currentVacancyId;
+  if (!expectedVacancyId || currentVacancyId !== expectedVacancyId) {
+    console.log('Открыта другая или неподтверждённая страница вакансии — безопасно пропускаю.');
+    return { status: 'skipped', reason: 'vacancy_mismatch' };
+  }
+  let vacancyUrl = normalizeVacancyUrl(currentUrl);
+  appliedCacheEntryKey = appliedCache ? appliedKey(account, resumeHash, vacancyUrl) : '';
   await dismissHarmlessPopups(page);
   // Идём дальше, как только появился заголовок вакансии (сигнал готовности контента), под
   // кэпом вместо слепого сна — текст для скоринга ниже читается с собственным таймаутом (M21.2).
   await settlePage(page, 'vacancyPage', { selector: 'h1' });
+  if (await waitForCaptcha(page)) {
+    await settlePage(page, 'vacancyPage', { selector: 'h1' });
+    const resumedUrl = page.url();
+    if (!pageMatchesVacancy(resumedUrl, expectedVacancyId)) {
+      console.log('После CAPTCHA открыта другая страница вакансии — безопасно пропускаю.');
+      return { status: 'skipped', reason: 'vacancy_mismatch' };
+    }
+    vacancyUrl = normalizeVacancyUrl(resumedUrl);
+    appliedCacheEntryKey = appliedCache ? appliedKey(account, resumeHash, vacancyUrl) : '';
+  }
 
   // M28.1 + правка 2026-07-04: текст «уже откликнулись» сам по себе НЕ терминален —
   // решает КНОПКА отклика. hh.ru при нескольких резюме оставляет возможность откликнуться
@@ -1931,7 +1999,7 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
     if (!button) {
       const title = await page.locator('h1').first().innerText({ timeout: 3000 }).catch(() => 'Без заголовка');
       console.log(`\n[${account}] [${index}/${total}] ${title}`);
-      console.log(url);
+      console.log(vacancyUrl);
       console.log('Уже откликнулись на эту вакансию (кнопки отклика нет) — скоринг DeepSeek и автоотклик пропускаю (0 токенов).');
       // Журнал кэша (write-only): фиксируем факт applied; решение всегда за живой страницей.
       if (appliedCacheEntryKey) markApplied(appliedCache, appliedCacheEntryKey, new Date().toISOString());
@@ -1948,12 +2016,12 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   // Удалёнка: метка из фильтров выдачи (remoteFromCard) ИЛИ упоминание в описании.
   const remote = remoteFromCard || looksRemoteInText(vacancyText);
   console.log(`\n[${account}] [${index}/${total}] ${remote ? '🏠 ' : ''}${title}`);
-  console.log(url);
+  console.log(vacancyUrl);
 
   // M3.3-reject по плашке совпадения теперь выполняется ДО навигации (needsVacancyNavigation,
   // M21.3): confident low-match отсекается ещё в начале reviewVacancy без открытия страницы.
 
-  const key = scoreCache ? cacheKey(url, resumeHash) : '';
+  const key = scoreCache ? cacheKey(vacancyUrl, resumeHash) : '';
   const cachedRelevance = key ? getCached(scoreCache, key) : null;
 
   let relevance;
@@ -1971,7 +2039,7 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
     if (needsModelScoring(local, { low: localLow })) {
       relevance = await scoreVacancyWithDeepSeek({
         title,
-        url,
+        url: vacancyUrl,
         vacancyText,
         ...deepSeekContext
       });
@@ -1987,7 +2055,14 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   }
   console.log(`Релевантность: ${relevance.score}/100${relevance.reason ? ` — ${relevance.reason}` : ''}`);
 
-  await collectResumeUpgradeSignals(page, resumeUpgradeCollector, { title, url, text: vacancyText }, relevance);
+  await collectResumeUpgradeSignals(page, resumeUpgradeCollector, { title, url: vacancyUrl, text: vacancyText }, relevance);
+  if (await waitForCaptcha(page)) {
+    await settlePage(page, 'vacancyPage', { selector: 'h1' });
+    if (!pageMatchesVacancy(page.url(), expectedVacancyId)) {
+      console.log('После CAPTCHA открыта другая страница вакансии — безопасно пропускаю.');
+      return { status: 'skipped', reason: 'vacancy_mismatch' };
+    }
+  }
 
   if (relevance.aiFailed) {
     // Агрессивный режим (санкция владельца 2026-07-06): сбой скоринга DeepSeek больше НЕ роняет
@@ -2018,42 +2093,90 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   // Фаза «откликается»: прошли порог и dry-run-гард, начинаем реальный отклик (M12.1).
   await onPhase(RUN_PHASES.APPLYING);
 
-  let responseButton = await findResponseButton(page);
-  if (!responseButton) {
-    // Перед кликом: при дневном лимите hh.ru заменяет кнопку отклика баннером лимита —
-    // отличаем «лимит достигнут» (graceful-стоп прогона) от обычного «кнопка не найдена».
-    if (await pageLooksLimitReached(page)) {
-      console.log(`[${account}] hh.ru сообщает о дневном лимите откликов — останавливаю прогон.`);
-      return { status: 'limit_reached', title, scoredBy };
+  let responseClick = null;
+  while (!responseClick) {
+    const responseGate = await runAfterCaptchaGate({
+      page,
+      waitForCaptcha,
+      canContinue: (currentPage) => pageMatchesVacancy(currentPage.url(), expectedVacancyId),
+      action: (currentPage) => findResponseButton(currentPage),
+    });
+    if (responseGate.status === 'mismatch') {
+      console.log('Страница вакансии изменилась — подтверждение действия сброшено.');
+      return { status: 'manual_needed', title, scoredBy };
     }
-    console.log('Кнопка отклика не найдена.');
-    return { status: 'manual_needed', title };
-  }
+    let responseButton = responseGate.value;
+    if (!responseButton) {
+      if (await waitForCaptcha(page)) continue;
+      if (!pageMatchesVacancy(page.url(), expectedVacancyId)) {
+        return { status: 'manual_needed', title, scoredBy };
+      }
+      // Перед кликом: при дневном лимите hh.ru заменяет кнопку отклика баннером лимита —
+      // отличаем «лимит достигнут» (graceful-стоп прогона) от обычного «кнопка не найдена».
+      if (await pageLooksLimitReached(page)) {
+        console.log(`[${account}] hh.ru сообщает о дневном лимите откликов — останавливаю прогон.`);
+        return { status: 'limit_reached', title, scoredBy };
+      }
+      if (await waitForCaptcha(page)) continue;
+      if (!pageMatchesVacancy(page.url(), expectedVacancyId)) {
+        return { status: 'manual_needed', title, scoredBy };
+      }
+      console.log('Кнопка отклика не найдена.');
+      return { status: 'manual_needed', title };
+    }
 
-  const command = autoApply
-    ? 'y'
-    : (await ask('Действие: y=откликнуться, n=пропустить, m=ручное действие, q=выйти: ')).toLowerCase();
+    const command = autoApply
+      ? 'y'
+      : await ask('Действие: y=откликнуться, n=пропустить, m=ручное действие, q=выйти: ');
+    const pausedAfterCommand = await waitForCaptcha(page);
+    if (!pageMatchesVacancy(page.url(), expectedVacancyId)) {
+      return { status: 'manual_needed', title, scoredBy };
+    }
+    if (pausedAfterCommand) continue;
+    const normalizedCommand = command.toLowerCase();
 
-  if (autoApply) {
-    console.log('Автоматический режим: выбираю y.');
-  }
+    if (autoApply) console.log('Автоматический режим: выбираю y.');
+    if (normalizedCommand === 'q') return { status: 'quit', title, scoredBy };
+    if (normalizedCommand === 'm') return { status: 'manual_needed', title, scoredBy };
+    if (normalizedCommand !== 'y') return { status: 'skipped', title, scoredBy };
 
-  if (command === 'q') return { status: 'quit', title, scoredBy };
-  if (command === 'm') return { status: 'manual_needed', title, scoredBy };
-  if (command !== 'y') return { status: 'skipped', title, scoredBy };
+    responseClick = await clickResponseButton(page, responseButton);
+    if (responseClick.clicked) break;
+    const pausedAfterResponseClick = await waitForCaptcha(page);
+    if (!pageMatchesVacancy(page.url(), expectedVacancyId)) {
+      return { status: 'manual_needed', title, scoredBy };
+    }
+    if (pausedAfterResponseClick) {
+      responseClick = null;
+      continue;
+    }
 
-  let responseClick = await clickResponseButton(page, responseButton);
-  if (!responseClick.clicked) {
     // Агрессивный режим (санкция владельца 2026-07-06): перекрывающий слой не сдаёмся сразу —
     // закрываем попапы и пробуем нажать ещё раз, прежде чем помечать manual_needed.
     console.log('Кнопку отклика перекрыл слой — закрываю попапы и пробую снова.');
     await dismissHarmlessPopups(page);
     await settlePage(page, 'afterApply');
+    const pausedAfterRetrySettle = await waitForCaptcha(page);
+    if (!pageMatchesVacancy(page.url(), expectedVacancyId)) {
+      return { status: 'manual_needed', title, scoredBy };
+    }
+    if (pausedAfterRetrySettle) {
+      responseClick = null;
+      continue;
+    }
     responseButton = await findResponseButton(page);
     responseClick = responseButton
       ? await clickResponseButton(page, responseButton)
       : { clicked: false, popup: null };
     if (!responseClick.clicked) {
+      const pausedAfterRetryClick = await waitForCaptcha(page);
+      if (!pageMatchesVacancy(page.url(), expectedVacancyId)) {
+        return { status: 'manual_needed', title, scoredBy };
+      }
+      if (pausedAfterRetryClick) {
+        responseClick = null;
+        continue;
+      }
       console.log('Не смог нажать кнопку отклика даже после закрытия попапов — пропускаю вакансию.');
       return { status: 'manual_needed', title, scoredBy };
     }
@@ -2067,9 +2190,6 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   // что приняла отклик, поэтому и лимит, и форму проверяем на applyPage, а не на исходной page.
   const applyPage = await acceptApplyPopup(responseClick.popup) || page;
 
-  // Ждём форму/баннер лимита по сигналу под кэпом вместо слепого сна; детект лимита ниже (M21.2).
-  await settlePage(applyPage, 'afterApply');
-
   // Отклик завершён/прерван — если работали в отдельной вкладке формы, закрываем её и
   // возвращаемся к рабочей, чтобы в контексте осталась одна вкладка (best-effort).
   const closeAdoptedTab = async () => {
@@ -2077,6 +2197,30 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
     await applyPage.close().catch(() => {});
     await page.bringToFront().catch(() => {});
   };
+
+  const applyGate = await runAfterCaptchaGate({
+    page: applyPage,
+    waitForCaptcha,
+    canContinue: (currentPage) => pageMatchesVacancy(currentPage.url(), expectedVacancyId),
+    onMismatch: closeAdoptedTab,
+    // Ждём форму/баннер только после завершения CAPTCHA pause.
+    action: (currentPage) => settlePage(currentPage, 'afterApply'),
+  });
+  if (applyGate.status === 'mismatch') {
+    console.log('Форма отклика не связана с ожидаемой вакансией — действие отменено.');
+    return { status: 'manual_needed', title, scoredBy, remote };
+  }
+
+  const stableApplyGate = await runAfterCaptchaGate({
+    page: applyPage,
+    waitForCaptcha,
+    canContinue: (currentPage) => pageMatchesVacancy(currentPage.url(), expectedVacancyId),
+    onMismatch: closeAdoptedTab,
+    action: async () => {},
+  });
+  if (stableApplyGate.status === 'mismatch') {
+    return { status: 'manual_needed', title, scoredBy, remote };
+  }
 
   // После клика: hh.ru может показать баннер дневного лимита вместо формы отклика.
   if (await pageLooksLimitReached(applyPage)) {
@@ -2089,7 +2233,13 @@ async function reviewVacancy(page, url, index, total, { account = 'default', aut
   // вкладку — иначе форменную вкладку (apply-flow URL) не подберёт и popup-janitor (он её щадит).
   let flowResult;
   try {
-    flowResult = await completeApplicationFlow(applyPage, deepSeekContext, { title, url, text: vacancyText }, { dryRun });
+    flowResult = await completeApplicationFlow(
+      applyPage,
+      deepSeekContext,
+      { title, url: vacancyUrl, vacancyId: expectedVacancyId, text: vacancyText },
+      waitForCaptcha,
+      { dryRun },
+    );
   } finally {
     await closeAdoptedTab();
   }
@@ -2173,7 +2323,7 @@ async function buildDeepSeekContextForAccount(account, sharedContext) {
   };
 }
 
-async function collectVacanciesForAccount(page, args, account) {
+async function collectVacanciesForAccount(page, args, account, waitForCaptcha) {
   let fromSearch = [];
   let remoteSet = new Set();
   let matchByUrl = new Map();
@@ -2183,7 +2333,7 @@ async function collectVacanciesForAccount(page, args, account) {
     // --limit — это число ОТКЛИКОВ, а не размер пула. Часть вакансий отсеется
     // (уже откликнулись / балл < порога / ручной шаг), поэтому собираем с запасом.
     const collectCap = Math.max(args.limit * 5, 100);
-    const collected = await collectFromSearch(page, args.search, collectCap);
+    const collected = await collectFromSearch(page, args.search, collectCap, waitForCaptcha);
     fromSearch = collected.urls;
     remoteSet = collected.remoteSet;
     matchByUrl = collected.matchByUrl;
@@ -2233,6 +2383,53 @@ async function processAccount(account, args, sharedDeepSeekContext) {
   const summary = createRunSummary();
   // Снимок счётчиков текущего прогона для панели «Сейчас» (M17.3) — только числа, без PII.
   const runCounts = () => buildRunCounters({ summary: summary.snapshot(), tokens: runUsageCounter.liveSnapshot() });
+  const captchaProgress = {
+    phase: RUN_PHASES.COLLECTING,
+    index: 0,
+    total: null,
+  };
+  const waitForCaptcha = async (targetPage) => {
+    let announced = false;
+    let lastHeartbeatAt = 0;
+    const paused = await pauseWhileCaptcha({
+      detect: () => pageHasAntiBot(targetPage),
+      wait: () => targetPage.waitForTimeout(CAPTCHA_POLL_MS),
+      onCaptcha: async () => {
+        if (!announced) {
+          console.log('CAPTCHA: автоматизация приостановлена. Решите проверку в открытом браузере.');
+          announced = true;
+        }
+        const now = Date.now();
+        if (now - lastHeartbeatAt < CAPTCHA_HEARTBEAT_INTERVAL_MS) return;
+        lastHeartbeatAt = now;
+        await writeHeartbeatFile(account, {
+          task: 'apply',
+          phase: captchaProgress.phase,
+          index: captchaProgress.index,
+          total: captchaProgress.total,
+          lastEvent: RUN_STATE_CAPTCHA,
+          state: RUN_STATE_CAPTCHA,
+          ts: new Date(),
+          counts: runCounts(),
+        }).catch(() => {});
+      },
+      onClear: async () => {
+        console.log('CAPTCHA решена. Автоматизация продолжает работу.');
+        await writeHeartbeatFile(account, {
+          task: 'apply',
+          phase: captchaProgress.phase,
+          index: captchaProgress.index,
+          total: captchaProgress.total,
+          lastEvent: 'captcha_resolved',
+          state: 'ok',
+          ts: new Date(),
+          counts: runCounts(),
+        }).catch(() => {});
+      },
+    });
+    if (paused) await targetPage.locator('body').count();
+    return paused;
+  };
 
   try {
     // Хартбит сбора: панель «Сейчас» видит «собирает вакансии» ещё до появления пула (M12.1).
@@ -2246,61 +2443,15 @@ async function processAccount(account, args, sharedDeepSeekContext) {
       ts: new Date(),
       counts: runCounts(),
     });
-    // Таймаут-гард (M16.4): сбор не должен висеть вечно. При превышении — error-хартбит
-    // (причина — литерал 'timeout', без PII/URL) и graceful-выход; finally закроет браузер.
-    const collected = await withTimeout(
-      collectVacanciesForAccount(page, args, account),
-      COLLECT_VACANCIES_TIMEOUT_MS,
-      COLLECT_TIMEOUT,
-    );
-    if (collected === COLLECT_TIMEOUT) {
-      // Общий 'timeout' СКРЫВАЕТ настоящую причину (M18.3): читаем текст/URL страницы
-      // и пробуем распознать разлогин/пустой поиск — панель покажет понятную причину.
-      // Текст страницы — untrusted: только матчится regex'ами внутри detectCollectProblem,
-      // наружу/в лог не эхо-ится (prompt-injection-safe).
-      const problem = await readCollectProblem(page);
-      // Маппер M19.2: logged_out → state='logged_out' (панель покажет «Сессия
-      // разлогинена — нужен вход» + красную точку, приоритет выше stalled), empty →
-      // 'empty', иначе общий 'timeout'. Причину-литерал берём из единого ERROR_REASONS.
-      const { lastEvent, state } = collectProblemHeartbeat(problem);
-      console.log(`[${account}] Сбор вакансий превысил таймаут: ${describeCollectProblem(problem, account)}.`);
-      await writeHeartbeatFile(account, {
-        task: 'apply',
-        phase: RUN_PHASES.ERROR,
-        index: 0,
-        total: null,
-        lastEvent,
-        state,
-        ts: new Date(),
-        counts: runCounts(),
-      });
-      return;
-    }
+    const collected = await collectVacanciesForAccount(page, args, account, waitForCaptcha);
     const { urls: vacancies, remoteSet, matchByUrl } = collected;
 
     if (vacancies.length === 0) {
       // Приоритет: антибот/капча — самая конкретная причина простоя (M20.x, «чиним отклики»).
       // Проверяем ДО общей диагностики (разлогин/пустой поиск/троттлинг) — капча важнее.
-      // Текст страницы — untrusted (prompt-injection вектор): матчится только внутри
-      // detectAntiBot, наружу/в лог НЕ эхо-ится (та же дисциплина, что и readCollectProblem).
-      const antiBotText = await getVisibleText(page);
-      if (detectAntiBot(antiBotText)) {
-        console.log(
-          `[${account}] hh.ru показывает антибот-проверку («не робот»). ` +
-          'Решите капчу в открытом окне браузера и перезапустите отклики.',
-        );
-        await writeHeartbeatFile(account, {
-          task: 'apply',
-          phase: RUN_PHASES.ERROR,
-          index: 0,
-          total: 0,
-          lastEvent: 'captcha',
-          state: RUN_STATE_CAPTCHA,
-          ts: new Date(),
-          counts: runCounts(),
-        });
-        return;
-      }
+      // URL и CAPTCHA-heading — untrusted: только классифицируются внутри pageHasAntiBot,
+      // наружу/в лог НЕ эхо-ятся (та же дисциплина, что и readCollectProblem).
+      await waitForCaptcha(page);
       // Пул пуст. Раньше здесь был только текст без причины и БЕЗ error-хартбита — оператор
       // (и панель) не понимали, почему нет откликов. Внутренний per-page таймаут сбора
       // (collectFromSearch исчерпал ретраи → вернул 0) не проходит через таймаут-ветку выше,
@@ -2344,14 +2495,19 @@ async function processAccount(account, args, sharedDeepSeekContext) {
       ts: new Date(),
       counts: runCounts(),
     });
+    captchaProgress.phase = RUN_PHASES.SCORING;
+    captchaProgress.total = vacancies.length;
     for (let index = 0; index < vacancies.length; index += 1) {
       const url = vacancies[index];
+      captchaProgress.index = index + 1;
+      captchaProgress.phase = RUN_PHASES.SCORING;
 
       // Текущая фаза обработки этой вакансии: reviewVacancy через onPhase двигает её
       // scoring → applying; пост-итерационный хартбит фиксирует достигнутую фазу (M12.1).
       let currentPhase = RUN_PHASES.SCORING;
       const onPhase = (phase) => {
         currentPhase = phase;
+        captchaProgress.phase = phase;
         return writeHeartbeatFile(account, {
           task: 'apply',
           phase,
@@ -2378,10 +2534,16 @@ async function processAccount(account, args, sharedDeepSeekContext) {
           // нормализуются иначе (normalizeHhUrl, с query) — приводим к канону.
           remoteFromCard: remoteSet.has(normalizeVacancyUrl(url) || url),
           matchPercentFromCard: matchByUrl.get(normalizeVacancyUrl(url) || url) ?? null,
-          onPhase
+          onPhase,
+          waitForCaptcha,
         });
         summary.record(result);
-        await appendLog({ url, ...result }, account);
+
+        const inputWasCaptcha = detectPageAntiBot({ url });
+        const liveUrl = inputWasCaptcha && isTrustedHhVacancyUrl(page.url())
+          ? normalizeVacancyUrl(page.url())
+          : '';
+        await appendLog(liveUrl || !inputWasCaptcha ? { url: liveUrl || url, ...result } : result, account);
 
         // M14.2: дневной лимит откликов hh.ru достигнут — дальше откликаться бессмысленно.
         // Хартбит несёт state='limit' (UI-badge «Лимит откликов» проводится в M14.3),
@@ -2430,9 +2592,17 @@ async function processAccount(account, args, sharedDeepSeekContext) {
           break;
         }
       } catch (error) {
-        console.error(`[${account}] Ошибка на ${url}: ${error.message}`);
+        const inputWasCaptcha = detectPageAntiBot({ url });
+        console.error(inputWasCaptcha
+          ? `[${account}] Ошибка после CAPTCHA: ${error.message}`
+          : `[${account}] Ошибка на ${url}: ${error.message}`);
         summary.record({ status: 'error' });
-        await appendLog({ url, status: 'error', error: error.message }, account);
+        await appendLog(
+          inputWasCaptcha
+            ? { status: 'error', error: error.message }
+            : { url, status: 'error', error: error.message },
+          account,
+        );
         // Хартбит ошибки: фаза error + короткая ПРИЧИНА-литерал (classifyErrorReason —
         // без текста ошибки/URL/PII), прогон продолжается со следующей вакансии (M12.1).
         await writeHeartbeatFile(account, {
@@ -2447,22 +2617,24 @@ async function processAccount(account, args, sharedDeepSeekContext) {
         });
         // M27.2: страница/контекст/браузер закрыты — каждая следующая вакансия упадёт
         // той же ошибкой (каскад одинаковых записей). Прерываем цикл ОДНОЙ записью;
-        // finally ниже закрывает браузер, другие аккаунты не затронуты (изоляция M27.1).
+        // finally ниже закрывает браузер; fatal пробрасывается наружу и останавливает оставшиеся аккаунты.
         if (isFlowFatal(error)) {
           console.error(`[${account}] Браузер закрыт — прерываю прогон аккаунта: ${error.message}`);
-          break;
+          throw error;
         }
       }
 
+      if (index < vacancies.length - 1) await waitForCaptcha(page);
       // Анти-бот-пейсинг: человеческая рандомная пауза между откликами.
       // Только в боевом режиме (в --dry-run не тормозим проверки) и не после последней.
       if (!args.dryRun && index < vacancies.length - 1) {
         const waitMs = randomDelayMs(args.minDelaySec * 1000, args.maxDelaySec * 1000);
         if (waitMs > 0) {
           console.log(`[${account}] Пауза ${(waitMs / 1000).toFixed(1)}с (антибот)…`);
-          await page.waitForTimeout(waitMs).catch(() => {});
+          await page.waitForTimeout(waitMs);
         }
       }
+      if (index < vacancies.length - 1) await waitForCaptcha(page);
     }
 
     await finishResumeUpgradeReport({
@@ -2487,6 +2659,9 @@ async function processAccount(account, args, sharedDeepSeekContext) {
       JSON.stringify(summaryObj, null, 2),
       'utf8',
     ).catch(() => {});
+
+    captchaProgress.index = summary.snapshot().viewed;
+    await waitForCaptcha(page);
 
     // Финальный хартбит: прогон аккаунта завершён (панель показывает «готово», не «завис»).
     await writeHeartbeatFile(account, {
@@ -2514,13 +2689,16 @@ console.log(`Аккаунты: ${args.accounts.join(', ')}.`);
 console.log(`DeepSeek включен: ${sharedDeepSeekContext.model}. Фрагментов базы знаний: ${sharedDeepSeekContext.knowledgeBase.length}.`);
 
 if (args.autoApply) {
-  // Изоляция аккаунтов (M27.1): падение одного прогона не роняет остальные,
-  // итоговый formatSummary выполняется всегда. Ошибка логируется литералом per-account.
+  // Обычная ошибка одного аккаунта не роняет остальные; fatal останавливает оставшиеся аккаунты.
+  // Итоговый formatSummary выполняется всегда. Ошибка логируется литералом per-account.
   // Последовательный проход исключает read-merge-write гонки общих JSON-кэшей между аккаунтами.
   for (const account of args.accounts) {
-    await processAccount(account, args, sharedDeepSeekContext).catch((error) => {
+    try {
+      await processAccount(account, args, sharedDeepSeekContext);
+    } catch (error) {
       console.error(`[${account}] Прогон аккаунта упал: ${error?.message || error}`);
-    });
+      if (isFlowFatal(error)) break;
+    }
   }
 } else {
   for (const account of args.accounts) {

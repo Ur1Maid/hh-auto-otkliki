@@ -83,6 +83,12 @@ export function deleteAccount(payload) {
   return b ? b.deleteAccount(payload) : Promise.resolve(null);
 }
 
+/** Оценить вручную вставленную вакансию и подготовить черновик без отправки или browser automation. */
+export function assist(payload) {
+  const b = bridge();
+  return b ? b.assist(payload) : Promise.resolve(null);
+}
+
 /**
  * Настройки демона расписания (M37.2): без payload → текущие `{settings}`;
  * с `{settings}` → мёрдж+сохранение, вернуть итог. Только параметры прогона (без live/PII).

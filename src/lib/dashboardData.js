@@ -25,10 +25,15 @@ import {
 import { buildLiveView } from './liveStatus.js';
 import { isWithinWorkingHours } from './schedule.js';
 import { loadLimitState } from './limitState.js';
+import { aggregateAssistEvents } from './assistEvents.js';
 
 /** Читает файл или '' (best-effort). */
-async function readOptional(filePath) {
-  return readFile(filePath, 'utf8').catch(() => '');
+async function readOptional(filePath, readFileFn = readFile) {
+  try {
+    return await readFileFn(filePath, 'utf8');
+  } catch {
+    return '';
+  }
 }
 
 /**
@@ -62,7 +67,7 @@ export async function listAccounts(deps = {}) {
  * Собирает метрики из logs/. Никогда не бросает (битые файлы пропускаются).
  * @returns {Promise<object>}
  */
-export async function collectMetrics() {
+export async function collectMetrics(deps = {}) {
   let files = [];
   try {
     files = await readdir(logsDir);
@@ -107,6 +112,11 @@ export async function collectMetrics() {
   // alerts.jsonl (append-only) — дневные алерты демона. Только счётчики/строки, без PII.
   const alertsText = await readOptional(path.join(logsDir, 'alerts.jsonl'));
   const alerts = aggregateAlerts(parseJsonl(alertsText));
+  const assistText = await readOptional(
+    path.join(logsDir, 'assist-events.jsonl'),
+    deps.readAssistFile ?? readFile,
+  );
+  const assist = aggregateAssistEvents(parseJsonl(assistText));
 
   const responses = aggregateResponses(responseEntries);
   const summary = aggregateSummaries(summaries);
@@ -149,6 +159,7 @@ export async function collectMetrics() {
     estCostUsd,
     funnel,
     alerts,
+    assist,
   };
 }
 
