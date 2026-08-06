@@ -38,6 +38,7 @@ Concrete code or a real case.
 | `debug-redaction-is-key-name-only` | logging, security |
 | `deepseek-json-may-be-fenced` | deepseek, parsing |
 | `headless-ralph-needs-logged-in-claude` | ralph, claude-code, windows |
+| `hh-captcha-pauses-in-place` | playwright, hh-ru, captcha, control-flow, security |
 | `hh-chatik-inline-not-iframe` | hh-ru, selectors |
 | `hh-chatik-thread-list-virtualized` | hh-ru, selectors |
 | `hh-closed-thread-no-composer` | hh-ru, messages |

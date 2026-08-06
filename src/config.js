@@ -40,11 +40,9 @@ export function normalizeAccountName(account = 'default') {
     .trim()
     .replace(/[^\w.-]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    // Имя из одних точек ('.', '..', '...') → path-traversal ('..' = родитель) при
-    // path.join. Схлопываем в 'default' (безобидный чокпоинт), чтобы getAccountConfigDir/
-    // getAccountSessionDir никогда не указывали ВЫШЕ каталога accounts. Обычные имена с
-    // точками ('.env', 'a.b') не трогаем — сегмент с буквой не является traversal.
-    .replace(/^\.+$/, '') || 'default';
+    // Windows срезает trailing dots/spaces: guard и path должны видеть то же имя.
+    // Dots-only схлопываются в default; незавершающие точки в '.env'/'a.b' сохраняются.
+    .replace(/\.+$/, '') || 'default';
 }
 
 export function getAccountSessionDir(account = 'default') {

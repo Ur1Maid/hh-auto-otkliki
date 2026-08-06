@@ -1,6 +1,6 @@
-// src/ui/src/views/Dashboard.jsx — раздел «Обзор» (M25.1): hero-KPI + лента активности + здоровье аккаунтов.
+// src/ui/src/views/Dashboard.jsx — раздел «Главная»: быстрые действия, KPI, активность и состояние профилей.
 
-import { metrics, live } from '../state/data.js';
+import { metrics, live, accounts, tasks } from '../state/data.js';
 import { Card, StatCard, StatusDot, Badge, EmptyState, Skeleton } from '../components/primitives.jsx';
 
 // Канон статусов responses-*.jsonl (пишет src/review.js appendLog) → подпись/тип бейджа.
@@ -25,10 +25,10 @@ const LIVENESS_LABEL = {
   idle: 'простой',
 };
 
-/** Возвращает событие → { label, kind } для Badge; неизвестный статус — сырая строка, neutral. */
+/** Возвращает событие → { label, kind } для Badge; неизвестный статус не показываем как raw enum. */
 function eventMeta(status) {
   const s = typeof status === 'string' && status ? status : 'unknown';
-  return EVENT_META[s] || { label: s, kind: 'neutral' };
+  return EVENT_META[s] || { label: 'событие обновлено', kind: 'neutral' };
 }
 
 /** Текущий день (UTC) в формате YYYY-MM-DD — совпадает с бакетингом dayOf() в src/lib/metrics.js. */
@@ -97,11 +97,24 @@ export function Dashboard() {
 
   const feed = collectFeed(v);
   const healthAccounts = Array.isArray(v?.accounts) ? v.accounts : [];
+  const profileCount = Array.isArray(accounts.value) ? accounts.value.length : 0;
+  const activeTaskCount = Array.isArray(tasks.value) ? tasks.value.length : 0;
   const updatedAt = fmtWhen(m?.generatedAt || v?.generatedAt);
 
   return (
     <section class="view dash">
-      <div class="dash-kpis" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-5)' }}>
+      <div class="dash-hero">
+        <div class="dash-hero__copy">
+          <h2>Поиск работы — под контролем</h2>
+          <p>Запускайте отклики, следите за прогрессом и добавляйте профили из одного окна.</p>
+        </div>
+        <div class="dash-hero__actions">
+          <a href="#/tasks" class="cui-btn cui-btn--primary">Запустить автоматизацию</a>
+          <a href="#/onboarding" class="cui-btn cui-btn--ghost">Добавить профиль</a>
+        </div>
+      </div>
+
+      <div class="dash-kpis">
         <StatCard
           label="Откликов сегодня"
           value={m ? String(appliedToday) : '—'}
@@ -122,59 +135,69 @@ export function Dashboard() {
           value={m ? String(num(repliedStage?.value)) : '—'}
           hint="отправлено ответов"
         />
-        <StatCard
-          label="≈Стоимость DeepSeek"
-          value={m ? '$' + num(m.estCostUsd).toFixed(2) : '—'}
-          hint={m ? `вход ${num(m.tokenTotals?.promptTokens)} / выход ${num(m.tokenTotals?.completionTokens)}` : undefined}
-        />
       </div>
 
-      {/* Инлайн-стили ниже — временная раскладка: ветка не владеет CSS; переезд в .dash-* при интеграции M26. */}
-      <div class="dash-cols" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-5)', alignItems: 'flex-start', marginTop: 'var(--sp-5)' }}>
-        <div style={{ flex: '1 1 320px', minWidth: '320px' }}>
-          <Card title="Живая активность">
-            {feed.length === 0 ? (
-              <EmptyState icon="·" title="Пока тихо" hint="события появятся после запуска задач" />
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' }}>
-                {feed.map((e, i) => {
-                  const meta = eventMeta(e.status);
-                  // Стабильный ключ, чтобы live-пуш не переиспользовал чужие строки; без `at` — индекс.
-                  return (
-                    <div key={`${e.account}|${e.at || 'i' + i}|${e.status}`} class="dash-feed-row" style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'baseline', flexWrap: 'wrap' }}>
-                      <span class="dash-feed-when">{fmtWhen(e.at)}</span>
-                      <strong>{e.account}</strong>
-                      <Badge kind={meta.kind}>{meta.label}</Badge>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </Card>
+      <Card title="Система">
+        <div class="dash-system-grid">
+          <div class="dash-system-item">
+            <span>DeepSeek</span>
+            <strong>{m ? '$' + num(m.estCostUsd).toFixed(2) : '—'}</strong>
+            <small>{m ? `${num(m.tokenTotals?.promptTokens) + num(m.tokenTotals?.completionTokens)} токенов` : 'нет данных'}</small>
+          </div>
+          <div class="dash-system-item">
+            <span>Профили</span>
+            <strong>{profileCount}</strong>
+            <small>доступно для запуска</small>
+          </div>
+          <div class="dash-system-item">
+            <span>Активные задачи</span>
+            <strong>{activeTaskCount}</strong>
+            <small>{activeTaskCount > 0 ? 'выполняются сейчас' : 'система свободна'}</small>
+          </div>
         </div>
+      </Card>
 
-        <div style={{ flex: '1 1 320px', minWidth: '320px' }}>
-          <Card title="Здоровье аккаунтов">
-            {healthAccounts.length === 0 ? (
-              <EmptyState icon="⊘" title="Нет данных об аккаунтах" hint="добавьте аккаунт в config/accounts/ и запустите задачу" />
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' }}>
-                {healthAccounts.map((a) => {
-                  const stats = m?.responses?.byAccount?.[a.account];
-                  return (
-                    <div key={a.account} class="dash-health-row" style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'baseline', flexWrap: 'wrap' }}>
-                      <StatusDot state={a.liveness} label={a.account} />
-                      <span>{LIVENESS_LABEL[a.liveness] || 'простой'}</span>
-                      <span class="dash-health-phase">{a.phaseLabel}</span>
-                      {stats && <span>{num(stats.applied)} откл. · {num(stats.errors)} ош.</span>}
-                      {a.liveness === 'logged_out' && <Badge kind="danger">разлогин</Badge>}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </Card>
-        </div>
+      <div class="dash-cols">
+        <Card title="Активность">
+          {feed.length === 0 ? (
+            <EmptyState icon="·" title="Пока тихо" hint="события появятся после запуска задач" />
+          ) : (
+            <div class="dash-list">
+              {feed.map((e, i) => {
+                const meta = eventMeta(e.status);
+                // Стабильный ключ, чтобы live-пуш не переиспользовал чужие строки; без `at` — индекс.
+                return (
+                  <div key={`${e.account}|${e.at || 'i' + i}|${e.status}`} class="dash-feed-row">
+                    <span class="dash-feed-when">{fmtWhen(e.at)}</span>
+                    <strong>{e.account}</strong>
+                    <Badge kind={meta.kind}>{meta.label}</Badge>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
+
+        <Card title="Состояние профилей">
+          {healthAccounts.length === 0 ? (
+            <EmptyState icon="⊘" title="Нет данных о профилях" hint="добавьте профиль и запустите первую задачу" />
+          ) : (
+            <div class="dash-list">
+              {healthAccounts.map((a) => {
+                const stats = m?.responses?.byAccount?.[a.account];
+                return (
+                  <div key={a.account} class="dash-health-row">
+                    <StatusDot state={a.liveness} label={a.account} />
+                    <span>{LIVENESS_LABEL[a.liveness] || 'простой'}</span>
+                    <span class="dash-health-phase">{a.phaseLabel}</span>
+                    {stats && <span>{num(stats.applied)} откл. · {num(stats.errors)} ош.</span>}
+                    {a.liveness === 'logged_out' && <Badge kind="danger">разлогин</Badge>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Card>
       </div>
 
       {updatedAt !== '' && <p class="dash-updated">обновлено {updatedAt}</p>}

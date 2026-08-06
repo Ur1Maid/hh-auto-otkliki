@@ -6,6 +6,7 @@ import {
   RUN_STATE_STALLED,
   ANTIBOT_PATTERNS,
   detectAntiBot,
+  detectPageAntiBot,
   detectStalledRun,
   resolveRunState,
 } from '../src/lib/runState.js';
@@ -53,6 +54,56 @@ test('detectAntiBot: обычный текст вакансии → false', () =
 test('detectAntiBot: сигнал-объект с text матчится', () => {
   assert.equal(detectAntiBot({ text: 'подтвердите, что вы не робот' }), true);
   assert.equal(detectAntiBot({ text: 'обычная вакансия' }), false);
+});
+
+test('detectAntiBot: CAPTCHA URL на hh.ru и поддоменах → true', () => {
+  assert.equal(detectAntiBot({ url: 'https://perm.hh.ru/account/captcha?backurl=%2Fsearch%2Fvacancy' }), true);
+  assert.equal(detectAntiBot({ url: 'https://hh.ru/account/captcha' }), true);
+  assert.equal(detectAntiBot({ url: 'https://perm.hh.ru/account/captcha/' }), true);
+});
+
+test('detectAntiBot: обычные hh.ru URL и captcha только в query/backurl → false', () => {
+  assert.equal(detectAntiBot({ url: 'https://hh.ru/vacancy/123456' }), false);
+  assert.equal(detectAntiBot({ url: 'https://hh.ru/account/login' }), false);
+  assert.equal(detectAntiBot({ url: 'https://hh.ru/search/vacancy?text=captcha' }), false);
+  assert.equal(detectAntiBot({ url: 'https://hh.ru/account/login?backurl=%2Faccount%2Fcaptcha' }), false);
+});
+
+test('detectAntiBot: CAPTCHA path на чужом host, malformed и не-строка → false', () => {
+  assert.equal(detectAntiBot({ url: 'https://example.com/account/captcha' }), false);
+  assert.equal(detectAntiBot({ url: 'https://hh.ru.example.com/account/captcha' }), false);
+  assert.equal(detectAntiBot({ url: 'http://hh.ru/account/captcha' }), false);
+  assert.equal(detectAntiBot({ url: 'https://user@hh.ru/account/captcha' }), false);
+  assert.equal(detectAntiBot({ url: 'не URL' }), false);
+  assert.equal(detectAntiBot({ url: 123 }), false);
+});
+
+test('detectAntiBot: URL сочетается с text и явными флагами', () => {
+  assert.equal(detectAntiBot({ url: 'https://hh.ru/vacancy/123456', text: 'подтвердите, что вы не робот' }), true);
+  assert.equal(detectAntiBot({ url: 'https://perm.hh.ru/account/captcha', text: 'обычная вакансия' }), true);
+  assert.equal(detectAntiBot({ url: 'https://hh.ru/vacancy/123456', captcha: true }), true);
+  assert.equal(detectAntiBot({ url: 'https://perm.hh.ru/account/captcha', captcha: false }), true);
+});
+
+test('detectPageAntiBot: vacancy body про captcha integration игнорируется', () => {
+  assert.equal(detectPageAntiBot({
+    url: 'https://hh.ru/vacancy/123456',
+    heading: 'Senior developer — captcha integration',
+    text: 'Подтвердите, что вы не робот',
+  }), false);
+  assert.equal(detectPageAntiBot({ heading: 'Подтвердите что вы не робот' }), false);
+});
+
+test('detectPageAntiBot: только strict CAPTCHA URL → true, heading не управляет flow', () => {
+  assert.equal(detectPageAntiBot({ url: 'https://perm.hh.ru/account/captcha?backurl=%2Fvacancy%2F123456' }), true);
+  assert.equal(detectPageAntiBot({
+    url: 'https://hh.ru/vacancy/123456',
+    heading: 'Подтвердите, что вы не робот',
+  }), false);
+  assert.equal(detectPageAntiBot({
+    url: 'https://evil.example/',
+    heading: 'Подтвердите, что вы не робот',
+  }), false);
 });
 
 test('detectAntiBot: явный булев флаг captcha/antiBot → true независимо от текста', () => {
@@ -125,6 +176,18 @@ test('resolveRunState: капча → captcha (приоритет над зав�
       now: NOW,
       thresholdMs: 120000,
       withinWorkingHours: true,
+    }),
+    RUN_STATE_CAPTCHA,
+  );
+});
+
+test('resolveRunState: CAPTCHA URL → captcha', () => {
+  assert.equal(
+    resolveRunState({
+      pageTextOrSignals: {
+        text: 'обычная вакансия',
+        url: 'https://perm.hh.ru/account/captcha?backurl=%2Fvacancy%2F123456',
+      },
     }),
     RUN_STATE_CAPTCHA,
   );

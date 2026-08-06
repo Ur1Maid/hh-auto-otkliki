@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import { createTaskRunner } from './lib/taskRunner.js';
-import { ensureAppDirs, dataDir } from './config.js';
+import { ensureAppDirs, dataDir, envPath } from './config.js';
 import { collectMetrics, collectLive, collectStreamMtimes, listAccounts } from './lib/dashboardData.js';
 import {
   handleStart,
@@ -53,8 +53,10 @@ import { loadAccountSearchMap, saveAccountSearchOne } from './lib/accountSearchS
 import { accountSearchPath } from './config.js';
 import { buildMtimeSignature, signatureChanged } from './lib/streamWatcher.js';
 import { focusExistingWindow } from './lib/electronWindow.js';
+import { createManualAssistIpcHandler, loadAssistEnv } from './lib/manualAssist.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const handleAssistIpc = createManualAssistIpcHandler();
 
 // Настройки долгоживущего демона расписания (M37.2): data/daemon-settings.json (git-ignored).
 // Только параметры прогона (аккаунты/текст/регион/лимит/интервалы/replyAuto) — без live/секретов.
@@ -302,6 +304,7 @@ function registerIpc() {
   ipcMain.handle('dash:update-account', async (_e, payload) => (await handleUpdateAccount(defaultUpdateAccount, payload || {})).body);
   ipcMain.handle('dash:delete-account', async (_e, payload) =>
     (await handleDeleteAccount(defaultDeleteAccount, runner, payload || {})).body);
+  ipcMain.handle('dash:assist', (_e, payload) => handleAssistIpc(payload));
 
   // Демон расписания (M37.2): чтение/запись настроек + старт/стоп долгоживущего процесса.
   ipcMain.handle('dash:daemon-settings', async (_e, payload) => (await handleDaemonSettings(daemonSettingsDeps, payload || {})).body);
@@ -355,6 +358,7 @@ if (hasSingleInstanceLock) app.whenReady().then(async () => {
     // Первый запуск упакованного приложения: userData пуст — создаём каталоги состояния,
     // чтобы панель могла писать (login-sentinel и т.п.). Идемпотентно (recursive mkdir).
     await ensureAppDirs();
+    await loadAssistEnv(envPath);
     // Убираем дефолтное меню (File/Edit/View/Window) — у frameless-панели своего меню нет (M33.1).
     Menu.setApplicationMenu(null);
     registerIpc();

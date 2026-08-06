@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 // Побочный импорт: вендоренный UMD-билд Chart.js вешает конструктор на globalThis.Chart (см.
 // Live.jsx и vendor/README.md).
 import '../../vendor/chart.umd.min.js';
-import { Card, StatCard, ChartCard, Badge, Button, EmptyState } from '../components/primitives.jsx';
+import { Card, StatCard, ChartCard, Badge, Button, Select, EmptyState } from '../components/primitives.jsx';
 import { metrics } from '../state/data.js';
 import * as api from '../api.js';
 import { pushToast } from '../state/toasts.js';
@@ -18,6 +18,11 @@ import { pushToast } from '../state/toasts.js';
 const alertRowStyle = { display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', marginBottom: 'var(--sp-2)', flexWrap: 'wrap' };
 const statGridStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 'var(--sp-5)' };
 const chartGridStyle = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 'var(--sp-5)' };
+const assistSourceOptions = [
+  { value: 'all', label: 'Все источники' },
+  { value: 'linkedin', label: 'LinkedIn' },
+  { value: 'getmatch', label: 'GetMatch' },
+];
 
 /** Цвета графиков из дизайн-токенов (без хардкода hex, frontend.md) — семантический паритет
  * через канон design/tokens.css: --info/--success/--warning/--danger/--accent/--fg-muted/--fg.
@@ -90,6 +95,7 @@ function MetricChart({ title, m, build }) {
 export function History() {
   const m = metrics.value;
   const [pending, setPending] = useState(false);
+  const [assistSource, setAssistSource] = useState('all');
 
   async function onRefresh() {
     setPending(true);
@@ -125,6 +131,9 @@ export function History() {
   const tokCachePct = (m.summary.tokenCacheHitRatio * 100).toFixed(0) + '%';
 
   const alerts = m.alerts;
+  const assist = m.assist;
+  const assistRecent = assist?.recent?.filter((item) => assistSource === 'all' || item.source === assistSource) || [];
+  const assistAverage = Number.isFinite(assist?.averageScore) ? assist.averageScore.toFixed(1) : '—';
 
   return (
     <section>
@@ -148,6 +157,57 @@ export function History() {
           value={(m.alerts.byLevel.critical || 0) + ' / ' + (m.alerts.byLevel.warn || 0)}
         />
       </div>
+
+      <Card title="LinkedIn и GetMatch">
+        {!assist ? (
+          <EmptyState
+            title="Статистика помощника ещё не собрана"
+            hint="Обновите данные после подготовки первого черновика."
+          />
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-5)' }}>
+            <div style={statGridStyle}>
+              <StatCard label="Всего подготовлено" value={assist.total} />
+              <StatCard label="Средний score" value={assistAverage} />
+              <StatCard label="LinkedIn" value={assist.bySource.linkedin.total} />
+              <StatCard label="GetMatch" value={assist.bySource.getmatch.total} />
+            </div>
+
+            <div style={{ maxWidth: '220px' }}>
+              <Select
+                label="Источник"
+                name="assistSource"
+                value={assistSource}
+                options={assistSourceOptions}
+                onChange={setAssistSource}
+              />
+            </div>
+
+            {assistRecent.length === 0 ? (
+              <EmptyState
+                title={assist.total === 0 ? 'Черновиков пока нет' : 'По выбранному источнику черновиков нет'}
+                hint="Здесь появятся черновики, подготовленные в разделе «Помощник»."
+              />
+            ) : (
+              <div role="list" aria-label="Недавние черновики">
+                {assistRecent.map((item, index) => (
+                  <div key={index} role="listitem" style={alertRowStyle}>
+                    <time dateTime={item.at} style={{ color: 'var(--fg-muted)', fontSize: '12px' }}>
+                      {item.at ? new Date(item.at).toLocaleString('ru') : '—'}
+                    </time>
+                    <Badge kind={item.source === 'linkedin' ? 'info' : 'success'}>
+                      {item.source === 'linkedin' ? 'LinkedIn' : 'GetMatch'}
+                    </Badge>
+                    <span>{String(item.account)}</span>
+                    <strong>{Number.isFinite(item.score) ? item.score + ' / 100' : '—'}</strong>
+                    <span>Черновик подготовлен</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </Card>
 
       <Card title="Алерты">
         {!alerts || !alerts.recent || !alerts.recent.length ? (

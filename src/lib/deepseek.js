@@ -75,7 +75,7 @@ export async function callDeepSeek({
 
     if (!response.ok) {
       const body = await response.text().catch(() => '');
-      console.log(`DeepSeek API вернул ошибку ${response.status}: ${body.slice(0, 200)}`);
+      console.log(`DeepSeek API вернул ошибку ${response.status}`);
       lastResult = { ok: false, status: response.status, body };
       if (isTransient(response.status) && attempt < maxRetries) continue;
       runUsageCounter.recordError(response.status);

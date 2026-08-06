@@ -1,14 +1,9 @@
-// src/ui/src/views/Settings.jsx — раздел «Настройки» (M25.3): тумблер темы, «Стоп всех задач»,
-// автозапуск и планировщик/пороги.
-//
-// Автозапуск и рабочие часы/пороги показаны READ-ONLY с пометкой «нужен новый IPC»:
-// app.setLoginItemSettings и фактическая конфигурация живут в main-процессе, а контракт
-// window.api (preload.cjs) в блоке M22–M26 заморожен — переключение из панели потребует
-// нового канала (например dash:autostart) в майлстоуне, владеющем electron-main.js/preload.cjs.
+// src/ui/src/views/Settings.jsx — тема, остановка процессов и справка по автозапуску.
 
+import { useState } from 'preact/hooks';
 import { theme, toggleTheme } from '../state/theme.js';
 import { tasks } from '../state/data.js';
-import { stop } from '../api.js';
+import { stop, daemonStop } from '../api.js';
 import { pushToast } from '../state/toasts.js';
 import { Card, Toggle, Button, Badge } from '../components/primitives.jsx';
 
@@ -29,8 +24,10 @@ function runningAccounts(taskList) {
  * с запущенными задачами, чтобы не собирать 404 «нет запущенной задачи» по простаивающим.
  */
 async function stopAllTasks() {
-  const names = runningAccounts(tasks.value);
-  if (names.length === 0) {
+  const taskList = Array.isArray(tasks.value) ? tasks.value : [];
+  const names = runningAccounts(taskList);
+  const daemonRunning = taskList.some((task) => task?.task === 'daemon');
+  if (names.length === 0 && !daemonRunning) {
     pushToast('Нет запущенных задач', 'info');
     return;
   }
@@ -43,31 +40,39 @@ async function stopAllTasks() {
       failed.push(account);
     }
   }
+  if (daemonRunning) {
+    try {
+      const json = await daemonStop();
+      if (!json || json.ok === false) failed.push('расписание');
+    } catch {
+      failed.push('расписание');
+    }
+  }
   if (failed.length === 0) {
-    pushToast('Остановлены задачи всех аккаунтов (' + names.length + ')', 'success');
+    pushToast('Все задачи остановлены', 'success');
   } else {
     pushToast('Не удалось остановить: ' + failed.join(', '), 'error');
   }
 }
 
-/** Строка read-only настройки: подпись + значение (дефолт из кода). */
-function ReadOnlyRow({ label, value }) {
-  return (
-    <div style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'baseline', flexWrap: 'wrap' }}>
-      <span>{label}:</span>
-      <strong>{value}</strong>
-    </div>
-  );
-}
-
 export function Settings() {
+  const [stopping, setStopping] = useState(false);
   const taskList = Array.isArray(tasks.value) ? tasks.value : [];
-  const runningCount = taskList.length;
+  const runningCount = taskList.filter((task) => task?.task === 'daemon' || task?.account).length;
+
+  async function handleStopAll() {
+    if (stopping) return;
+    setStopping(true);
+    try {
+      await stopAllTasks();
+    } finally {
+      setStopping(false);
+    }
+  }
 
   return (
     <section class="view settings">
-      {/* Инлайн-стили ниже — временная раскладка: ветка не владеет CSS; переезд в .settings-* при интеграции M26. */}
-      <div class="settings-list" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+      <div class="settings-list">
         <Card title="Внешний вид">
           <Toggle
             checked={theme.value === 'light'}
@@ -77,40 +82,32 @@ export function Settings() {
         </Card>
 
         <Card title="Задачи">
-          <div style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'center', flexWrap: 'wrap' }}>
-            <Button variant="danger" disabled={runningCount === 0} onClick={() => stopAllTasks()}>
-              Стоп всех задач
+          <div class="settings-row">
+            <Button variant="danger" disabled={runningCount === 0 || stopping} onClick={handleStopAll}>
+              {stopping ? 'Останавливаем…' : 'Стоп всех задач'}
             </Button>
-            <span>{runningCount > 0 ? 'Запущено задач: ' + runningCount : 'Запущенных задач нет'}</span>
+            <span>{runningCount > 0 ? 'Активных процессов: ' + runningCount : 'Активных процессов нет'}</span>
           </div>
         </Card>
 
         <Card title="Автозапуск">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' }}>
-            <div style={{ display: 'flex', gap: 'var(--sp-2)', alignItems: 'baseline', flexWrap: 'wrap' }}>
+          <div class="settings-stack">
+            <div class="settings-row">
               <span>Запускать при старте системы</span>
               <Badge kind="neutral">управляется из трея</Badge>
             </div>
-            <p style={{ margin: 0 }}>
-              Переключатель — в меню иконки трея («Запускать при старте»). Управление из панели —
-              нужен новый IPC.
+            <p>
+              Настройка доступна в меню иконки приложения в системном трее: «Запускать при старте».
             </p>
           </div>
         </Card>
 
-        <Card title="Планировщик и пороги (read-only)">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' }}>
-            {/* Значения — дефолты бэкенда: schedule.js WORK_START_HOUR/WORK_END_HOUR,
-                heartbeat.js DEFAULT_STALE_THRESHOLD_MS, alerts.js DEFAULT_THRESHOLDS. */}
-            <ReadOnlyRow label="Рабочие часы (МСК)" value="09:00–18:00" />
-            <ReadOnlyRow label="Порог «завис» (нет хартбита)" value="120 с" />
-            <ReadOnlyRow label="Алерт: ошибок DeepSeek за день" value="> 3" />
-            <ReadOnlyRow label="Алерт: ошибок откликов за день" value="> 5" />
-            <ReadOnlyRow label="Алерт: тредов в ручную за день" value="> 15" />
-            <p style={{ margin: 0 }}>
-              Показаны значения по умолчанию из кода. Чтение фактической конфигурации и
-              редактирование — нужен новый IPC.
-            </p>
+        <Card title="Расписание">
+          <div class="settings-stack">
+            <p>Расписание, интервалы и параметры поиска настраиваются в разделе «Автоматизация».</p>
+            <div>
+              <a class="cui-btn cui-btn--ghost" href="#/tasks">Открыть автоматизацию</a>
+            </div>
           </div>
         </Card>
       </div>

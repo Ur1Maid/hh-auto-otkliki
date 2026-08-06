@@ -19,10 +19,13 @@ import {
   getAccountSalaryPath,
   getAccountPreferencesPath,
   getAccountSessionDir,
+  getAccountStatusPath,
+  getAccountTaskStatusPath,
   normalizeAccountName,
 } from '../config.js';
 import { normalizeDaemonSettings } from './daemonSettings.js';
 import { getAccountSearch } from './accountSearchSettings.js';
+import { ALLOWED_TASKS } from './taskControl.js';
 
 /**
  * Пишет sentinel завершения панельного логина (M19.5): пустой файл logs/login-<account>.done.
@@ -106,23 +109,27 @@ export async function defaultUpdateAccount(rawName, { resume, salary, preference
 
 /**
  * Дефолтное удаление аккаунта для handleDeleteAccount: сносит папку профиля
- * config/accounts/<имя>/ и сессию .hh-session/accounts/<имя>/. Логи НЕ трогаем (история).
- * Имя нормализуется (path-traversal-safe). Несуществующий аккаунт → null (404 в хендлере).
+ * config/accounts/<имя>/, сессию .hh-session/accounts/<имя>/ и его heartbeat-файлы.
+ * Исторические логи НЕ трогаем. Имя нормализуется (path-traversal-safe), отсутствующие пути считаются удалёнными.
  * Отказ для 'default' — на уровне хендлера (defense-in-depth ещё и здесь).
  *
  * @param {string} rawName
- * @param {{exists?: Function, remove?: Function}} [deps] — инъекция файловых операций для тестов
- * @returns {Promise<string|null>} нормализованное имя, либо null если аккаунта нет
+ * @param {{remove?: Function}} [deps] — инъекция файловых операций для тестов
+ * @returns {Promise<string|null>} нормализованное имя, либо null для default
  */
 export async function defaultDeleteAccount(rawName, deps = {}) {
   const account = normalizeAccountName(rawName);
   if (account.toLowerCase() === 'default') return null;
-  const dir = getAccountConfigDir(account);
-  const exists = typeof deps.exists === 'function' ? deps.exists : existsSync;
   const remove = typeof deps.remove === 'function' ? deps.remove : rm;
-  if (!exists(dir)) return null;
-  await remove(getAccountSessionDir(account), { recursive: true, force: true });
-  await remove(dir, { recursive: true, force: true });
+  const targets = [
+    getAccountSessionDir(account),
+    getAccountConfigDir(account),
+    getAccountStatusPath(account),
+    ...ALLOWED_TASKS.map((task) => getAccountTaskStatusPath(account, task)),
+  ];
+  for (const target of targets) {
+    await remove(target, { recursive: true, force: true });
+  }
   return account;
 }
 
@@ -296,7 +303,7 @@ export async function handleUpdateAccount(updateAccount, body) {
  * Пока работает задача аккаунта или глобальный демон, удаление запрещено. Reservation в runner
  * атомарно блокирует конкурентный старт задачи/демона до завершения файловой операции.
  *
- * @param {(rawName: string) => Promise<string|null>} deleteAccount — null если аккаунта нет/'default'
+ * @param {(rawName: string) => Promise<string|null>} deleteAccount
  * @param {{beginAccountDelete: Function, endAccountDelete: Function}} runner
  * @param {object} body — { account }
  * @returns {Promise<{status: number, body: object}>}
@@ -332,11 +339,8 @@ export async function handleDeleteAccount(deleteAccount, runner, body) {
   }
 
   try {
-    const deletedAccount = await deleteAccount(rawName);
-    if (!deletedAccount) {
-      return { status: 404, body: { ok: false, error: 'Аккаунт не найден' } };
-    }
-    return { status: 200, body: { ok: true, account: deletedAccount } };
+    await deleteAccount(account);
+    return { status: 200, body: { ok: true, account } };
   } catch {
     return { status: 500, body: { ok: false, error: 'Не удалось удалить аккаунт' } };
   } finally {

@@ -9,11 +9,34 @@ import { createTaskRunner } from '../src/lib/taskRunner.js';
 // --- collectMetrics (smoke: читает реальный logs/, не должен бросать) ---
 test('collectMetrics: возвращает агрегаты с нужными ключами, не бросает', async () => {
   const m = await collectMetrics();
-  for (const key of ['responses', 'summary', 'daily', 'tokenTotals', 'estCostUsd', 'funnel', 'generatedAt']) {
+  for (const key of ['responses', 'summary', 'daily', 'tokenTotals', 'estCostUsd', 'funnel', 'assist', 'generatedAt']) {
     assert.ok(key in m, `нет ключа ${key}`);
   }
   assert.ok(Array.isArray(m.funnel.stages));
   assert.equal(typeof m.estCostUsd, 'number');
+});
+
+test('collectMetrics: отсутствующий/битый assist JSONL возвращает нулевой whitelist', async () => {
+  const expected = {
+    total: 0,
+    averageScore: null,
+    bySource: {
+      linkedin: { total: 0, averageScore: null },
+      getmatch: { total: 0, averageScore: null },
+    },
+    byAccount: [],
+    recent: [],
+  };
+
+  const missing = await collectMetrics({
+    readAssistFile: async () => { throw new Error('ENOENT'); },
+  });
+  assert.deepEqual(missing.assist, expected);
+
+  const broken = await collectMetrics({
+    readAssistFile: async () => '{broken}\n{"schemaVersion":99}\n',
+  });
+  assert.deepEqual(broken.assist, expected);
 });
 
 // --- collectLive (smoke: читает реальный logs/, не бросает) ---
@@ -288,26 +311,38 @@ const idleRunner = {
   endAccountDelete: () => {},
 };
 
-test('defaultDeleteAccount: сначала удаляет session, затем профиль', async () => {
+test('defaultDeleteAccount: без профиля всё равно очищает exact session/status scope', async () => {
   const removed = [];
   const result = await defaultDeleteAccount('ivan', {
-    exists: () => true,
     remove: async (filePath, options) => { removed.push({ filePath, options }); },
   });
 
   assert.equal(result, 'ivan');
+  assert.equal(removed.length, 7);
   assert.match(removed[0].filePath, /\.hh-session[\\/]accounts[\\/]ivan$/);
   assert.match(removed[1].filePath, /config[\\/]accounts[\\/]ivan$/);
-  assert.deepEqual(removed.map(({ options }) => options), [
-    { recursive: true, force: true },
-    { recursive: true, force: true },
-  ]);
+  assert.match(removed[2].filePath, /logs[\\/]status[\\/]ivan\.json$/);
+  assert.match(removed[3].filePath, /logs[\\/]status[\\/]ivan__apply\.json$/);
+  assert.match(removed[4].filePath, /logs[\\/]status[\\/]ivan__messages\.json$/);
+  assert.match(removed[5].filePath, /logs[\\/]status[\\/]ivan__resume\.json$/);
+  assert.match(removed[6].filePath, /logs[\\/]status[\\/]ivan__login\.json$/);
+  assert.ok(removed.every(({ options }) => options.recursive === true && options.force === true));
+  assert.ok(removed.every(({ filePath }) => !/responses|summary|history/.test(filePath)));
+});
+
+test('defaultDeleteAccount: отсутствующие пути и повторное удаление успешны', async () => {
+  const removed = [];
+  const remove = async (filePath, options) => { removed.push({ filePath, options }); };
+
+  assert.equal(await defaultDeleteAccount('ivan', { remove }), 'ivan');
+  assert.equal(await defaultDeleteAccount('ivan', { remove }), 'ivan');
+  assert.equal(removed.length, 14);
+  assert.ok(removed.every(({ options }) => options.force === true));
 });
 
 test('defaultDeleteAccount: DEFAULT запрещён defense-in-depth без файловых операций', async () => {
   let touched = false;
   const result = await defaultDeleteAccount('DEFAULT', {
-    exists: () => { touched = true; return true; },
     remove: async () => { touched = true; },
   });
 
@@ -315,15 +350,16 @@ test('defaultDeleteAccount: DEFAULT запрещён defense-in-depth без ф�
   assert.equal(touched, false);
 });
 
-test('defaultDeleteAccount: ошибка удаления session даёт 500 и не трогает профиль', async () => {
+test('defaultDeleteAccount: session failure stops sequential cleanup', async () => {
   const removed = [];
   const deleteAccount = (account) => defaultDeleteAccount(account, {
-    exists: () => true,
     remove: async (filePath) => {
       removed.push(filePath);
-      const error = new Error('session EPERM');
-      error.code = 'EPERM';
-      throw error;
+      if (/\.hh-session[\\/]accounts[\\/]ivan$/.test(filePath)) {
+        const error = new Error('session EPERM');
+        error.code = 'EPERM';
+        throw error;
+      }
     },
   });
 
@@ -332,6 +368,24 @@ test('defaultDeleteAccount: ошибка удаления session даёт 500 �
   assert.equal(result.status, 500);
   assert.equal(removed.length, 1);
   assert.match(removed[0], /\.hh-session[\\/]accounts[\\/]ivan$/);
+});
+
+test('defaultDeleteAccount: profile failure leaves status files retry-visible', async () => {
+  const removed = [];
+  const deleteAccount = (account) => defaultDeleteAccount(account, {
+    remove: async (filePath) => {
+      removed.push(filePath);
+      if (/config[\\/]accounts[\\/]ivan$/.test(filePath)) throw new Error('profile EPERM');
+    },
+  });
+
+  const result = await handleDeleteAccount(deleteAccount, idleRunner, { account: 'ivan' });
+
+  assert.equal(result.status, 500);
+  assert.equal(removed.length, 2);
+  assert.match(removed[0], /\.hh-session[\\/]accounts[\\/]ivan$/);
+  assert.match(removed[1], /config[\\/]accounts[\\/]ivan$/);
+  assert.ok(removed.every((filePath) => !/logs[\\/]status/.test(filePath)));
 });
 
 test('handleDeleteAccount: аккаунт есть → 200, deleteAccount вызван', async () => {
@@ -399,11 +453,44 @@ test('handleDeleteAccount: регистр DEFAULT не обходит запре
   assert.equal(calls.length, 0);
 });
 
-test('handleDeleteAccount: аккаунта нет (deleteAccount → null) → 404', async () => {
+test('handleDeleteAccount: Windows aliases default./DEFAULT... не обходят запрет', async () => {
+  const calls = [];
+  const deleteAccount = async (name) => { calls.push(name); return name; };
+
+  for (const account of ['default.', 'DEFAULT...']) {
+    const { status, body } = await handleDeleteAccount(deleteAccount, idleRunner, { account });
+    assert.equal(status, 400);
+    assert.equal(body.ok, false);
+  }
+  assert.equal(calls.length, 0);
+});
+
+test('handleDeleteAccount: alice. uses one canonical name for reservation and deleteAccount', async () => {
+  const reserved = [];
+  const deleted = [];
+  const ended = [];
+  const runner = {
+    beginAccountDelete: (name) => { reserved.push(name); return { ok: true, status: 200 }; },
+    endAccountDelete: (name) => { ended.push(name); },
+  };
+
+  const { status, body } = await handleDeleteAccount(async (name) => {
+    deleted.push(name);
+    return name;
+  }, runner, { account: 'alice.' });
+
+  assert.equal(status, 200);
+  assert.deepEqual(body, { ok: true, account: 'alice' });
+  assert.deepEqual(reserved, ['alice']);
+  assert.deepEqual(deleted, ['alice']);
+  assert.deepEqual(ended, ['alice']);
+});
+
+test('handleDeleteAccount: deleteAccount → null всё равно идемпотентно возвращает 200', async () => {
   const deleteAccount = async () => null;
   const { status, body } = await handleDeleteAccount(deleteAccount, idleRunner, { account: 'ivan' });
-  assert.equal(status, 404);
-  assert.equal(body.ok, false);
+  assert.equal(status, 200);
+  assert.deepEqual(body, { ok: true, account: 'ivan' });
 });
 
 test('handleDeleteAccount: deleteAccount бросает → 500', async () => {

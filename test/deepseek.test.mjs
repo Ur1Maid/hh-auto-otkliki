@@ -58,6 +58,29 @@ test('callDeepSeek: HTTP 402 → { ok: false, status: 402, body }', async () => 
   assert.deepEqual(result, { ok: false, status: 402, body: 'insufficient balance' });
 });
 
+test('callDeepSeek: non-2xx log содержит только status, без response body/PII/key', async () => {
+  const sentinel = `resume-fragment ${ARGS.apiKey}`;
+  const logs = [];
+  const originalLog = console.log;
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 400,
+    text: async () => sentinel,
+  });
+  console.log = (...parts) => { logs.push(parts.join(' ')); };
+  let result;
+  try {
+    result = await callDeepSeek({ ...ARGS, maxRetries: 0 });
+  } finally {
+    console.log = originalLog;
+  }
+
+  assert.equal(result.body, sentinel, 'внутренний return-контракт body сохраняется');
+  assert.deepEqual(logs, ['DeepSeek API вернул ошибку 400']);
+  assert.equal(logs.join('\n').includes('resume-fragment'), false);
+  assert.equal(logs.join('\n').includes(ARGS.apiKey), false);
+});
+
 test('callDeepSeek: сетевой сбой (fetch reject) → { ok: false, status: 0, body: \'\' }', async () => {
   globalThis.fetch = async () => { throw new Error('network failure'); };
 

@@ -8,7 +8,7 @@
 // canStart(runningTasks, account, task) → boolean — одна задача данного ТИПА на аккаунт;
 //   разные задачи на одном аккаунте разрешены (M12.5)
 
-const ALLOWED_TASKS = ['apply', 'messages', 'resume', 'login'];
+export const ALLOWED_TASKS = ['apply', 'messages', 'resume', 'login'];
 
 /**
  * Нормализует значение task: алиасы, trim, lowercase.
